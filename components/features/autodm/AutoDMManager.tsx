@@ -412,6 +412,7 @@ export default function AutoDMManager() {
           triggerKeywords: ruleData.triggerKeywords || [],
           keywordInput: "",
           isTriggerless: ruleData.isTriggerless || ruleData.triggerless || false,
+          backfillExistingComments: Boolean(ruleData.backfillExistingComments),
           
           replyPublicly: ruleData.commentReplies?.length > 0 ? true : (ruleData.commentText ? true : false),
           commentReplies: ruleData.commentReplies?.length > 0 ? ruleData.commentReplies : (ruleData.commentText ? [ruleData.commentText] : ["Thanks for commenting! Check your DMs 🚀"]),
@@ -632,6 +633,7 @@ export default function AutoDMManager() {
         },
         triggerKeywords: formData.isTriggerless ? [] : formData.triggerKeywords,
         isTriggerless: Boolean(formData.isTriggerless),
+        backfillExistingComments: isGlobal ? false : Boolean(formData.backfillExistingComments),
         commentReplies: formData.replyPublicly ? formData.commentReplies : [],
         requireFollow: Boolean(formData.requireFollow),
 

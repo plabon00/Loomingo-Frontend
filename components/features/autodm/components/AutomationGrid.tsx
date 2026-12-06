@@ -158,10 +158,19 @@ function AutomationRow({
           <p className="text-[15px] md:text-[17px] font-semibold text-[var(--apple-ink)] truncate">
             {caption || "No caption provided"}
           </p>
-          <p className="text-[12px] font-medium mt-0.5 mb-2">
+          <p className="text-[12px] font-medium mt-0.5 mb-2 flex flex-wrap items-center gap-2">
             <span className={isActive ? "text-[var(--apple-blue)]" : "text-[var(--apple-gray-2)]"}>
               {isActive ? "Active" : "Paused"}
             </span>
+            {automation.backfillStatus && (
+              <span className="text-[11px] font-medium text-[var(--apple-gray)] bg-white px-2 py-0.5 rounded-full tabular-nums">
+                {automation.backfillStatus === "COMPLETED"
+                  ? `Backfill done · ${automation.backfillEnqueued ?? 0} queued`
+                  : automation.backfillStatus === "PAUSED"
+                    ? `Backfill paused · ${automation.backfillEnqueued ?? 0} queued`
+                    : `Backfilling · ${automation.backfillEnqueued ?? 0}/${automation.backfillScanned ?? 0}`}
+              </span>
+            )}
           </p>
           <div className="flex flex-wrap items-center gap-1.5">
             {keywords.length > 0 ? (

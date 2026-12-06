@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { Loader2, ArrowRight, Sparkles } from "lucide-react";
 import { toast } from "sonner";
-import { GoogleAuthProvider, signInWithPopup } from "firebase/auth";
+import { GoogleAuthProvider, signInWithPopup, signOut } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 
 export function SignupForm({ className, ...props }: React.ComponentProps<"div">) {
@@ -20,8 +20,7 @@ export function SignupForm({ className, ...props }: React.ComponentProps<"div">)
       const { user } = await signInWithPopup(auth, provider);
       const idToken = await user.getIdToken();
 
-      // Fire-and-forget background sync to drastically speed up login
-      fetch("/api/users/sync", {
+      const syncRes = await fetch("/api/users/sync", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -33,7 +32,14 @@ export function SignupForm({ className, ...props }: React.ComponentProps<"div">)
           name: user.displayName,
           profilePicture: user.photoURL
         }),
-      }).catch(err => console.error("Background sync error:", err));
+      });
+
+      if (syncRes.status === 403) {
+        const errData = await syncRes.json().catch(() => ({}));
+        await signOut(auth);
+        toast.error(errData.message || "Your account is not permitted to sign in.");
+        return;
+      }
       
       toast.success("Welcome back to Loomingo!");
       router.push("/home-page");

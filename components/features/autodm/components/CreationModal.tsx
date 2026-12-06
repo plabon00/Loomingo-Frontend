@@ -87,19 +87,33 @@ export function CreationModal({
 
   if (!isOpen) return null;
 
+  const commitKeywordInput = () => {
+    const newKeyword = formData.keywordInput.trim().toLowerCase();
+    if (!newKeyword) return false;
+    if (!formData.triggerKeywords.includes(newKeyword)) {
+      setFormData((prev) => ({
+        ...prev,
+        triggerKeywords: [...prev.triggerKeywords, newKeyword],
+        keywordInput: "",
+      }));
+    } else {
+      setFormData((prev) => ({ ...prev, keywordInput: "" }));
+    }
+    return true;
+  };
+
   const handleAddKeyword = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter" || e.key === ",") {
       e.preventDefault();
-      const newKeyword = formData.keywordInput.trim().toLowerCase();
-      if (newKeyword && !formData.triggerKeywords.includes(newKeyword)) {
-        setFormData((prev) => ({
-          ...prev,
-          triggerKeywords: [...prev.triggerKeywords, newKeyword],
-          keywordInput: "",
-        }));
-      }
+      commitKeywordInput();
     }
   };
+
+  const isStep1MissingKeywords =
+    modalStep === 1 &&
+    !formData.isTriggerless &&
+    formData.triggerKeywords.length === 0 &&
+    formData.keywordInput.trim().length === 0;
 
   const removeKeyword = (kwToRemove: string) => {
     setFormData((prev) => ({
@@ -356,6 +370,13 @@ export function CreationModal({
                           Pro Tip: Emojis work perfectly! Users don't need to type the exact word—if they include your emoji anywhere in their comment, we'll catch it.
                         </p>
                         <div className="flex flex-wrap gap-2 mb-3">
+                          <span
+                            title="Built-in default trigger — always active regardless of your selected keywords"
+                            className="bg-zinc-900 text-white px-3 py-1 rounded-full text-xs flex items-center gap-1.5 font-semibold shadow-sm"
+                          >
+                            <span>🙌</span>
+                            <span className="text-[10px] font-medium text-zinc-300">Default</span>
+                          </span>
                           {formData.triggerKeywords.map((kw) => (
                             <span
                               key={kw}
@@ -369,19 +390,63 @@ export function CreationModal({
                             </span>
                           ))}
                         </div>
-                        <Input
-                          value={formData.keywordInput}
-                          onChange={(e) =>
+                        <div className="flex gap-2">
+                          <Input
+                            value={formData.keywordInput}
+                            onChange={(e) =>
+                              setFormData({
+                                ...formData,
+                                keywordInput: e.target.value,
+                              })
+                            }
+                            onKeyDown={handleAddKeyword}
+                            placeholder="Type a keyword or emoji (e.g. 'Link', 🎁) and press Enter"
+                            /* FIXED VISIBILITY: Added !text-zinc-900 and placeholder:text-zinc-500 */
+                            className="!text-zinc-900 placeholder:text-zinc-500 bg-zinc-50 border-zinc-200 focus-visible:ring-zinc-300 rounded-xl flex-1"
+                          />
+                          <Button
+                            type="button"
+                            variant="outline"
+                            onClick={commitKeywordInput}
+                            disabled={!formData.keywordInput.trim()}
+                            className="rounded-xl border-zinc-200 text-zinc-800 hover:bg-zinc-100 px-4 shrink-0"
+                          >
+                            Add
+                          </Button>
+                        </div>
+                        {formData.triggerKeywords.length === 0 && (
+                          <p className="text-[11px] font-medium text-amber-600 mt-2">
+                            Add at least one trigger keyword above (or turn on &ldquo;Reply to ANY comment&rdquo;) to continue.
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Retroactive viral-post backfill toggle (specific-post rules only) */}
+                    {formData.mediaId !== "GLOBAL" && !formData.mediaId?.startsWith("UNIVERSAL_") && (
+                      <div className="pt-4 border-t border-zinc-100 flex items-center justify-between gap-4">
+                        <div>
+                          <h4 className="text-sm font-semibold text-zinc-900">
+                            Include previous commenters (last 7 days)
+                          </h4>
+                          <p className="text-xs text-zinc-500 mt-1">
+                            Slowly queue matching users who already commented before you turned this on (1 DM per person on this post).
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
                             setFormData({
                               ...formData,
-                              keywordInput: e.target.value,
+                              backfillExistingComments: !formData.backfillExistingComments,
                             })
                           }
-                          onKeyDown={handleAddKeyword}
-                          placeholder="Type a keyword or emoji (e.g. 'Link', 🎁, 🙌) and press Enter"
-                          /* FIXED VISIBILITY: Added !text-zinc-900 and placeholder:text-zinc-500 */
-                          className="!text-zinc-900 placeholder:text-zinc-500 bg-zinc-50 border-zinc-200 focus-visible:ring-zinc-300 rounded-xl"
-                        />
+                          className={`w-12 h-6 rounded-full transition-colors relative shadow-inner shrink-0 ${formData.backfillExistingComments ? "bg-zinc-900" : "bg-zinc-200"}`}
+                        >
+                          <div
+                            className={`w-5 h-5 bg-white rounded-full absolute top-0.5 shadow-sm transition-transform ${formData.backfillExistingComments ? "translate-x-6" : "translate-x-0.5"}`}
+                          />
+                        </button>
                       </div>
                     )}
                   </div>
@@ -973,13 +1038,22 @@ export function CreationModal({
                 )}
 
                 <Button
-                  onClick={() =>
-                    modalStep === 3
-                      ? handleSubmit()
-                      : setModalStep((s) => s + 1)
-                  }
-                  className="flex-1 h-11 rounded-xl text-sm font-semibold flex items-center justify-center bg-zinc-900 text-white transition-all hover:bg-zinc-800 shadow-sm hover:shadow-md active:scale-[0.98] disabled:opacity-70"
-                  disabled={isSubmitting}
+                  onClick={() => {
+                    if (modalStep === 1 && !formData.isTriggerless) {
+                      if (formData.keywordInput.trim()) {
+                        commitKeywordInput();
+                      } else if (formData.triggerKeywords.length === 0) {
+                        return;
+                      }
+                    }
+                    if (modalStep === 3) {
+                      handleSubmit();
+                    } else {
+                      setModalStep((s) => s + 1);
+                    }
+                  }}
+                  className="flex-1 h-11 rounded-xl text-sm font-semibold flex items-center justify-center bg-zinc-900 text-white transition-all hover:bg-zinc-800 shadow-sm hover:shadow-md active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
+                  disabled={isSubmitting || isStep1MissingKeywords}
                 >
                   {isSubmitting ? (
                     <>

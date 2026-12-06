@@ -6,6 +6,9 @@ export type AutomationStatsDTO = {
   commentRepliesSent: number;
   finalGoalDmsSent: number;
   linkClicks: number;
+  backfillStatus?: string | null;
+  backfillEnqueued?: number;
+  backfillScanned?: number;
 };
 
 export type AutomationCardDTO = {
@@ -23,6 +26,9 @@ export type AutomationCardDTO = {
   commentRepliesSent: number;
   finalGoalDmsSent: number;
   linkClicks: number;
+  backfillStatus?: string | null;
+  backfillEnqueued?: number;
+  backfillScanned?: number;
 };
 
 export type CarouselElement = {
@@ -41,7 +47,10 @@ export const defaultFormData = {
 
   // Triggerless mode: reply to ANY comment, no keyword required
   isTriggerless: false,
-  
+
+  // Retroactive viral-post backfill (specific-post only; off by default)
+  backfillExistingComments: false,
+
   replyPublicly: true,
   commentReplies: ["Thanks for commenting! Check your DMs 🚀"] as string[],
   
