@@ -165,10 +165,10 @@ function AutomationRow({
             {automation.backfillStatus && (
               <span className="text-[11px] font-medium text-[var(--apple-gray)] bg-white px-2 py-0.5 rounded-full tabular-nums">
                 {automation.backfillStatus === "COMPLETED"
-                  ? `Backfill done · ${automation.backfillEnqueued ?? 0} queued`
+                  ? `Backfill · ${automation.previousCommentsReplied ?? 0} replied · ${automation.previousCommentsDmed ?? 0} DMs`
                   : automation.backfillStatus === "PAUSED"
-                    ? `Backfill paused · ${automation.backfillEnqueued ?? 0} queued`
-                    : `Backfilling · ${automation.backfillEnqueued ?? 0}/${automation.backfillScanned ?? 0}`}
+                    ? `Backfill paused · ${automation.previousCommentsDmed ?? 0}/${automation.backfillEnqueued ?? 0} sent`
+                    : `Backfilling · ${automation.previousCommentsDmed ?? 0}/${automation.backfillEnqueued ?? 0} sent`}
               </span>
             )}
           </p>
@@ -382,6 +382,68 @@ function AutomationRow({
                   </span>
                 </div>
               ))}
+            </div>
+
+            {/* Pre-Automation (Backfill) Breakdown */}
+            <div className="mt-7 pt-6 border-t border-[var(--apple-hairline)]">
+              <div className="flex items-center justify-between mb-4">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--apple-gray-2)]">
+                  Previous comments (before start)
+                </p>
+                <span className="text-[11px] font-semibold text-[var(--apple-ink)] bg-[var(--apple-surface-alt)] px-2.5 py-0.5 rounded-full">
+                  {automation.backfillStatus || "Not enabled"}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-y-5">
+                <div className="pr-4 flex flex-col gap-1">
+                  <span className="text-[10px] md:text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--apple-gray-2)]">
+                    Previous replies sent
+                  </span>
+                  <span className="apple-display text-[26px] md:text-[32px] tabular-nums">
+                    {automation.previousCommentsReplied ?? 0}
+                  </span>
+                  <span className="text-[11px] leading-snug text-[var(--apple-gray)]">
+                    Public comment replies posted to earlier commenters.
+                  </span>
+                </div>
+
+                <div className="pl-4 border-l border-[var(--apple-hairline)] flex flex-col gap-1">
+                  <span className="text-[10px] md:text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--apple-gray-2)]">
+                    Previous DMs sent
+                  </span>
+                  <span className="apple-display text-[26px] md:text-[32px] tabular-nums">
+                    {automation.previousCommentsDmed ?? 0}
+                  </span>
+                  <span className="text-[11px] leading-snug text-[var(--apple-gray)]">
+                    Auto-DMs delivered to users who commented before activation.
+                  </span>
+                </div>
+
+                <div className="pr-4 flex flex-col gap-1">
+                  <span className="text-[10px] md:text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--apple-gray-2)]">
+                    Scanned / matched
+                  </span>
+                  <span className="text-[20px] font-semibold tracking-tight text-[var(--apple-ink)] tabular-nums">
+                    {automation.backfillScanned ?? 0} / {automation.backfillMatched ?? 0}
+                  </span>
+                  <span className="text-[11px] leading-snug text-[var(--apple-gray)]">
+                    Comments fetched (last 7 days) vs. keyword matches.
+                  </span>
+                </div>
+
+                <div className="pl-4 border-l border-[var(--apple-hairline)] flex flex-col gap-1">
+                  <span className="text-[10px] md:text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--apple-gray-2)]">
+                    Queued / skipped
+                  </span>
+                  <span className="text-[20px] font-semibold tracking-tight text-[var(--apple-ink)] tabular-nums">
+                    {automation.backfillEnqueued ?? 0} / {automation.backfillSkipped ?? 0}
+                  </span>
+                  <span className="text-[11px] leading-snug text-[var(--apple-gray)]">
+                    Enqueued for backfill vs. skipped (duplicates/unmatched).
+                  </span>
+                </div>
+              </div>
             </div>
           </div>
         </DialogContent>

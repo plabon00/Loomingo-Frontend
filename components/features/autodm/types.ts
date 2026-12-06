@@ -9,6 +9,10 @@ export type AutomationStatsDTO = {
   backfillStatus?: string | null;
   backfillEnqueued?: number;
   backfillScanned?: number;
+  backfillMatched?: number;
+  backfillSkipped?: number;
+  previousCommentsDmed?: number;
+  previousCommentsReplied?: number;
 };
 
 export type AutomationCardDTO = {
@@ -29,6 +33,10 @@ export type AutomationCardDTO = {
   backfillStatus?: string | null;
   backfillEnqueued?: number;
   backfillScanned?: number;
+  backfillMatched?: number;
+  backfillSkipped?: number;
+  previousCommentsDmed?: number;
+  previousCommentsReplied?: number;
 };
 
 export type CarouselElement = {
