@@ -36,6 +36,15 @@ export function AdminInstagramTab({
 
   return (
     <div className="space-y-6">
+      <div>
+        <h2 className="text-[20px] font-semibold tracking-[-0.015em] text-[#1d1d1f]">
+          Connected Instagram Accounts
+        </h2>
+        <p className="text-[13px] text-[#6e6e73] mt-0.5">
+          Verify Meta access tokens, control anti-spam Flood Control speed (Standard / Slow Mode), suspend accounts, or pause all rules.
+        </p>
+      </div>
+
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="relative flex-1 max-w-md">
           <Search className="size-4 text-[#6e6e73] absolute left-3.5 top-1/2 -translate-y-1/2" />

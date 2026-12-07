@@ -5,6 +5,7 @@ import { onAuthStateChanged, signInWithPopup, signOut, GoogleAuthProvider, User 
 import { auth } from "@/lib/firebase";
 import { toast } from "sonner";
 import {
+  AdminAuditEntry,
   adminFetch,
   AdminInstagramAccountSummary,
   AdminQueueItem,
@@ -17,16 +18,18 @@ import {
   PendingMessageStatus,
   ServerControlSnapshot,
   setStoredAdminKey,
+  TopPerformersResponse,
 } from "@/lib/admin-api";
 import { AdminOverviewTab } from "./AdminOverviewTab";
 import { AdminUsersTab } from "./AdminUsersTab";
 import { AdminBlacklistTab } from "./AdminBlacklistTab";
 import { AdminInstagramTab } from "./AdminInstagramTab";
 import { AdminServerQueueTab } from "./AdminServerQueueTab";
+import { AdminPerformersTab } from "./AdminPerformersTab";
 import { Lock, RefreshCw, LogOut, ArrowLeft } from "lucide-react";
 import Link from "next/link";
 
-type TabId = "overview" | "users" | "blacklist" | "instagram" | "server";
+type TabId = "overview" | "performers" | "users" | "blacklist" | "instagram" | "server";
 
 export function AdminDashboardClient() {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
@@ -51,6 +54,9 @@ export function AdminDashboardClient() {
 
   const [queueItems, setQueueItems] = useState<AdminQueueItem[]>([]);
   const [queueStatusFilter, setQueueStatusFilter] = useState<PendingMessageStatus | "ALL">("ALL");
+  const [topPerformers, setTopPerformers] = useState<TopPerformersResponse | null>(null);
+  const [performersSort, setPerformersSort] = useState<"dms" | "followers" | "clicks" | "comments">("dms");
+  const [auditLogs, setAuditLogs] = useState<AdminAuditEntry[]>([]);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (u) => {
@@ -94,12 +100,14 @@ export function AdminDashboardClient() {
       const qParams = new URLSearchParams();
       if (queueStatusFilter !== "ALL") qParams.set("status", queueStatusFilter);
 
-      const [dash, uList, bList, igList, qList] = await Promise.all([
+      const [dash, uList, bList, igList, qList, perfData, auditList] = await Promise.all([
         adminFetch<DashboardResponse>("/api/admin/dashboard"),
         adminFetch<AdminUserSummary[]>(`/api/admin/users?${userParams.toString()}`),
         adminFetch<BannedIdentifier[]>("/api/admin/bans"),
         adminFetch<AdminInstagramAccountSummary[]>(`/api/admin/instagram-accounts?${igParams.toString()}`),
         adminFetch<AdminQueueItem[]>(`/api/admin/queue/messages?${qParams.toString()}`),
+        adminFetch<TopPerformersResponse>(`/api/admin/top-performers?sortBy=${performersSort}`),
+        adminFetch<AdminAuditEntry[]>("/api/admin/audit-logs"),
       ]);
 
       setDashboard(dash);
@@ -107,12 +115,14 @@ export function AdminDashboardClient() {
       setBans(bList);
       setIgAccounts(igList);
       setQueueItems(qList);
+      setTopPerformers(perfData);
+      setAuditLogs(auditList);
     } catch (err: any) {
       toast.error(err.message || "Failed to load admin telemetry.");
     } finally {
       setLoadingData(false);
     }
-  }, [session?.authorized, userSearch, userStatus, igSearch, queueStatusFilter]);
+  }, [session?.authorized, userSearch, userStatus, igSearch, queueStatusFilter, performersSort]);
 
   useEffect(() => {
     if (session?.authorized) {
@@ -325,6 +335,49 @@ export function AdminDashboardClient() {
     await loadAll();
   };
 
+  const handleToggleAnyAutomation = async (mediaId: string) => {
+    const res = await adminFetch<{ active: boolean }>(
+      `/api/admin/automations/${encodeURIComponent(mediaId)}/toggle`,
+      { method: "PATCH" }
+    );
+    toast.success(res.active ? "Automation resumed" : "Automation paused");
+    await loadAll();
+  };
+
+  const handleDeleteAnyAutomation = async (mediaId: string) => {
+    await adminFetch(`/api/admin/automations/${encodeURIComponent(mediaId)}`, {
+      method: "DELETE",
+    });
+    toast.success("Automation deleted");
+    await loadAll();
+  };
+
+  const handleRetrySingleQueue = async (id: number) => {
+    await adminFetch(`/api/admin/queue/messages/${id}/retry`, { method: "POST" });
+    toast.success(`Re-queued job #${id}`);
+    await loadAll();
+  };
+
+  const handleCancelSingleQueue = async (id: number) => {
+    await adminFetch(`/api/admin/queue/messages/${id}/cancel`, { method: "POST" });
+    toast.success(`Cancelled job #${id}`);
+    await loadAll();
+  };
+
+  const handleSnapshotFollowers = async () => {
+    await adminFetch("/api/admin/server/snapshot-followers", { method: "POST" });
+    toast.success("Follower counts synced from Instagram");
+    await loadAll();
+  };
+
+  const handleClearAllCooldowns = async () => {
+    const res = await adminFetch<{ cleared: number }>("/api/admin/server/clear-all-cooldowns", {
+      method: "POST",
+    });
+    toast.success(`Cleared ${res.cleared} account cooldown(s)`);
+    await loadAll();
+  };
+
   // --- Gate Screen ---
   if (checkingAuth && !session) {
     return (
@@ -410,6 +463,7 @@ export function AdminDashboardClient() {
 
   const tabs: Array<{ id: TabId; label: string; count?: number }> = [
     { id: "overview", label: "Overview" },
+    { id: "performers", label: "Top Performers", count: topPerformers?.topUsers.length },
     { id: "users", label: "Users", count: dashboard?.totalUsers },
     { id: "blacklist", label: "Bans & Blacklist", count: bans.length },
     { id: "instagram", label: "Instagram", count: dashboard?.totalConnectedInstagramAccounts },
@@ -521,7 +575,26 @@ export function AdminDashboardClient() {
         ) : (
           <>
             {activeTab === "overview" && (
-              <AdminOverviewTab data={dashboard} onUpdateControls={handleUpdateControls} />
+              <AdminOverviewTab
+                data={dashboard}
+                onUpdateControls={handleUpdateControls}
+                onNavigateTab={setActiveTab}
+              />
+            )}
+            {activeTab === "performers" && (
+              <AdminPerformersTab
+                data={topPerformers}
+                sortBy={performersSort}
+                onSortChange={setPerformersSort}
+                onToggleAutomation={handleToggleAnyAutomation}
+                onDeleteAutomation={handleDeleteAnyAutomation}
+                onBanUser={async (uid, email) => {
+                  if (window.confirm(`Ban ${email} and blacklist their identifiers?`)) {
+                    await handleBanUser(uid, "Banned from Top Performers panel", true);
+                  }
+                }}
+                onUnbanUser={handleUnbanUser}
+              />
             )}
             {activeTab === "users" && (
               <AdminUsersTab
@@ -557,14 +630,19 @@ export function AdminDashboardClient() {
             {activeTab === "server" && (
               <AdminServerQueueTab
                 queueItems={queueItems}
+                auditLogs={auditLogs}
                 statusFilter={queueStatusFilter}
                 onStatusFilterChange={setQueueStatusFilter}
                 onRetryFailed={handleRetryFailed}
+                onRetrySingle={handleRetrySingleQueue}
+                onCancelSingle={handleCancelSingleQueue}
                 onPurgeStatus={handlePurgeStatus}
                 onFlushBuffer={handleFlushBuffer}
                 onClearDedupCache={handleClearDedup}
                 onRefreshTokens={handleRefreshTokens}
                 onClearSpringCaches={handleClearCaches}
+                onSnapshotFollowers={handleSnapshotFollowers}
+                onClearAllCooldowns={handleClearAllCooldowns}
               />
             )}
           </>

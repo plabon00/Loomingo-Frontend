@@ -64,6 +64,15 @@ export function AdminUsersTab({
 
   return (
     <div className="space-y-6">
+      <div>
+        <h2 className="text-[20px] font-semibold tracking-[-0.015em] text-[#1d1d1f]">
+          User Directory
+        </h2>
+        <p className="text-[13px] text-[#6e6e73] mt-0.5">
+          Search Loomingo users, check linked Instagram handles, or ban / remove abusive accounts across the platform.
+        </p>
+      </div>
+
       {/* Toolbar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="relative flex-1 max-w-md">

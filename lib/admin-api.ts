@@ -35,6 +35,48 @@ export type ServerControlSnapshot = {
   updatedBy: string | null;
 };
 
+export type DailyDmPoint = {
+  date: string;
+  label: string;
+  count: number;
+};
+
+export type KeywordStat = {
+  keyword: string;
+  count: number;
+  sharePercent: number;
+};
+
+export type TrackedLinkStat = {
+  code: string;
+  destinationUrl: string;
+  mediaId: string | null;
+  igUserId: string;
+  clickCount: number;
+};
+
+export type PlatformAnalytics = {
+  totalFollowersGained: number;
+  totalCommentsScanned: number;
+  totalPublicRepliesSent: number;
+  totalAlreadyFollowing: number;
+  totalConvertedFollowers: number;
+  totalPreviousCommentsDmed: number;
+  totalPreviousCommentsReplied: number;
+  activeBackfillJobs: number;
+  completedBackfillJobs: number;
+  totalTrackedLinks: number;
+  totalTrackedLinkClicks: number;
+  dmsLast24h: number;
+  dmsLast7d: number;
+  triggerToGoalRatePercent: number;
+  linkCtrPercent: number;
+  followConversionRatePercent: number;
+  dailyDmTrend: DailyDmPoint[];
+  topKeywords: KeywordStat[];
+  topTrackedLinks: TrackedLinkStat[];
+};
+
 export type DashboardResponse = {
   totalAutoDmsSent: number;
   totalSentDmRecords: number;
@@ -78,6 +120,7 @@ export type DashboardResponse = {
     triggerKeyword: string;
     sentAt: string;
   }>;
+  analytics?: PlatformAnalytics;
 };
 
 export type AdminUserSummary = {
@@ -146,6 +189,52 @@ export type AdminQueueItem = {
   createdAt: string;
   attempts: number;
   lastError: string | null;
+};
+
+export type TopUserPerformer = {
+  uid: string;
+  email: string;
+  name: string | null;
+  instagramHandles: string[];
+  banned: boolean;
+  activeAutomationsCount: number;
+  totalDmsSent: number;
+  finalGoalDmsSent: number;
+  followersGained: number;
+  commentsTriggered: number;
+  linkClicks: number;
+  linkCtrPercent: number;
+};
+
+export type TopAutomationPerformer = {
+  mediaId: string;
+  caption: string | null;
+  igUserId: string | null;
+  igHandle: string | null;
+  ownerUid: string | null;
+  ownerEmail: string | null;
+  active: boolean;
+  universal: boolean;
+  dmsSent: number;
+  finalGoalDmsSent: number;
+  followersGained: number;
+  commentsTriggered: number;
+  linkClicks: number;
+  previousCommentsDmed: number;
+};
+
+export type TopPerformersResponse = {
+  topUsers: TopUserPerformer[];
+  topAutomations: TopAutomationPerformer[];
+};
+
+export type AdminAuditEntry = {
+  id: number;
+  actor: string;
+  action: string;
+  target: string | null;
+  details: string | null;
+  createdAt: string;
 };
 
 export async function adminFetch<T>(

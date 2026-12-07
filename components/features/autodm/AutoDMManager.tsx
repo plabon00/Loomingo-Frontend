@@ -76,6 +76,7 @@ export default function AutoDMManager() {
       const response = await fetch(
         `/api/auto-dm/automations/dashboard/${businessId}`,
         {
+          cache: "no-store",
           headers: {
             Authorization: `Bearer ${userToken}`,
             "Content-Type": "application/json",

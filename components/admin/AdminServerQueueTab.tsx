@@ -1,29 +1,39 @@
 "use client";
 
 import { useState } from "react";
-import { AdminQueueItem, PendingMessageStatus } from "@/lib/admin-api";
-import { RotateCcw, Trash2, Zap, Database, KeyRound, Eraser } from "lucide-react";
+import { AdminAuditEntry, AdminQueueItem, PendingMessageStatus } from "@/lib/admin-api";
+import { RotateCcw, Trash2, Zap, Database, KeyRound, Eraser, Users, Sun, XCircle } from "lucide-react";
 
 export function AdminServerQueueTab({
   queueItems,
+  auditLogs,
   statusFilter,
   onStatusFilterChange,
   onRetryFailed,
+  onRetrySingle,
+  onCancelSingle,
   onPurgeStatus,
   onFlushBuffer,
   onClearDedupCache,
   onRefreshTokens,
   onClearSpringCaches,
+  onSnapshotFollowers,
+  onClearAllCooldowns,
 }: {
   queueItems: AdminQueueItem[];
+  auditLogs: AdminAuditEntry[];
   statusFilter: PendingMessageStatus | "ALL";
   onStatusFilterChange: (s: PendingMessageStatus | "ALL") => void;
   onRetryFailed: () => Promise<void>;
+  onRetrySingle: (id: number) => Promise<void>;
+  onCancelSingle: (id: number) => Promise<void>;
   onPurgeStatus: (status: PendingMessageStatus) => Promise<void>;
   onFlushBuffer: () => Promise<void>;
   onClearDedupCache: () => Promise<void>;
   onRefreshTokens: () => Promise<void>;
   onClearSpringCaches: () => Promise<void>;
+  onSnapshotFollowers: () => Promise<void>;
+  onClearAllCooldowns: () => Promise<void>;
 }) {
   const [busyAction, setBusyAction] = useState<string | null>(null);
 
@@ -37,6 +47,22 @@ export function AdminServerQueueTab({
   };
 
   const actions = [
+    {
+      key: "snapshot",
+      title: "Run Follower Snapshot Now",
+      detail: "Fetches live follower counts for all connected Instagram accounts immediately instead of waiting 4 hours.",
+      button: "Sync Followers",
+      icon: Users,
+      action: onSnapshotFollowers,
+    },
+    {
+      key: "cooldowns",
+      title: "Clear All Flood Cooldowns",
+      detail: "Immediately lifts 429 rate-limit cooldowns across every Instagram account.",
+      button: "Clear Cooldowns",
+      icon: Sun,
+      action: onClearAllCooldowns,
+    },
     {
       key: "flush",
       title: "Flush Ingestion Buffer",
@@ -72,7 +98,7 @@ export function AdminServerQueueTab({
   ];
 
   return (
-    <div className="space-y-10">
+    <div className="space-y-12">
       {/* Server Maintenance Actions */}
       <section>
         <div className="mb-4">
@@ -147,7 +173,7 @@ export function AdminServerQueueTab({
               className="h-9 px-3.5 rounded-xl bg-[#0066cc] text-white text-[12px] font-medium hover:bg-[#0071e3] disabled:opacity-50 inline-flex items-center gap-1.5"
             >
               <RotateCcw className="size-3.5" />
-              Retry Failed
+              Retry All Failed
             </button>
 
             <button
@@ -195,6 +221,7 @@ export function AdminServerQueueTab({
                     <th className="py-3 px-5">Status</th>
                     <th className="py-3 px-5 text-right">Attempts</th>
                     <th className="py-3 px-5">Last Error</th>
+                    <th className="py-3 px-5 text-right">Control</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#e5e5ea] text-[13px]">
@@ -226,6 +253,85 @@ export function AdminServerQueueTab({
                       <td className="py-3 px-5 text-right font-mono tabular-nums">{item.attempts}</td>
                       <td className="py-3 px-5 text-[#dc2626] max-w-xs truncate" title={item.lastError || ""}>
                         {item.lastError || <span className="text-[#86868b]">—</span>}
+                      </td>
+                      <td className="py-3 px-5 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          {item.status === "FAILED" && (
+                            <button
+                              type="button"
+                              disabled={busyAction === `retry-${item.id}`}
+                              onClick={() => run(`retry-${item.id}`, () => onRetrySingle(item.id))}
+                              className="h-7 px-2.5 rounded-lg border border-[#d2d2d7] text-[11px] font-medium text-[#1d1d1f] hover:bg-[#f5f5f7] inline-flex items-center gap-1"
+                            >
+                              <RotateCcw className="size-3" />
+                              Retry
+                            </button>
+                          )}
+                          {(item.status === "QUEUED" || item.status === "PROCESSING") && (
+                            <button
+                              type="button"
+                              disabled={busyAction === `cancel-${item.id}`}
+                              onClick={() => run(`cancel-${item.id}`, () => onCancelSingle(item.id))}
+                              className="h-7 px-2.5 rounded-lg border border-[#fecaca] text-[11px] font-medium text-[#dc2626] hover:bg-[#fef2f2] inline-flex items-center gap-1"
+                            >
+                              <XCircle className="size-3" />
+                              Cancel
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* Admin Audit Log */}
+      <section className="space-y-4">
+        <div>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#6e6e73]">
+            Security & Accountability
+          </p>
+          <h2 className="text-[22px] font-semibold text-[#1d1d1f] mt-1">
+            Admin Audit Log (Latest 50)
+          </h2>
+        </div>
+
+        <div className="border border-[#e5e5ea] rounded-2xl overflow-hidden bg-white">
+          {auditLogs.length === 0 ? (
+            <div className="py-12 text-center text-[14px] text-[#6e6e73]">
+              No admin actions logged yet.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-[#e5e5ea] bg-[#fafafc] text-[11px] font-semibold uppercase tracking-[0.12em] text-[#6e6e73]">
+                    <th className="py-3 px-5">Action</th>
+                    <th className="py-3 px-5">Target</th>
+                    <th className="py-3 px-5">Details</th>
+                    <th className="py-3 px-5">Actor</th>
+                    <th className="py-3 px-5 text-right">Time</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#e5e5ea] text-[13px]">
+                  {auditLogs.map((log) => (
+                    <tr key={log.id} className="hover:bg-[#fafafc]">
+                      <td className="py-3 px-5">
+                        <span className="inline-flex px-2 py-0.5 rounded-md bg-[#f5f5f7] font-mono text-[11px] font-semibold text-[#1d1d1f]">
+                          {log.action}
+                        </span>
+                      </td>
+                      <td className="py-3 px-5 font-medium text-[#1d1d1f]">{log.target || "—"}</td>
+                      <td className="py-3 px-5 text-[#4b4b50] max-w-xs truncate" title={log.details || ""}>
+                        {log.details || "—"}
+                      </td>
+                      <td className="py-3 px-5 text-[#6e6e73]">{log.actor}</td>
+                      <td className="py-3 px-5 text-right text-[#6e6e73] tabular-nums">
+                        {new Date(log.createdAt).toLocaleString()}
                       </td>
                     </tr>
                   ))}
