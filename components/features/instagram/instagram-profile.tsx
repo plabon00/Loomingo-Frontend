@@ -159,7 +159,7 @@ export default function InstagramProfileCard() {
     following > 0 ? (followers / following).toFixed(1) : followers > 0 ? "∞" : "0.0";
 
   return (
-    <div className="font-apple w-full rounded-[22px] border border-[#e5e5ea] bg-[var(--apple-surface-alt)] p-6 flex flex-col">
+    <div className="font-apple w-full rounded-[22px] border border-[#e5e5ea] bg-[var(--apple-surface-alt)] p-5 sm:p-6 flex flex-col">
       {/* Top Bar: Live status + Segmented View Switcher */}
       <div className="flex items-center justify-between gap-3 mb-6">
         <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--apple-gray-2)]">
@@ -242,30 +242,20 @@ export default function InstagramProfileCard() {
         <>
           {/* Crisp 3-Column Metrics Strip */}
           <div className="grid grid-cols-3 divide-x divide-[var(--apple-hairline)] border-y border-[var(--apple-hairline)] py-4 mb-5">
-            <div className="pr-3">
-              <div className="text-[21px] font-semibold tracking-[-0.02em] text-[var(--apple-ink)] tabular-nums leading-tight">
-                {formatCompact(mediaCount)}
+            {[
+              { label: "Posts", value: formatCompact(mediaCount), pad: "pr-2 sm:pr-3" },
+              { label: "Followers", value: formatCompact(followers), pad: "px-2 sm:px-3" },
+              { label: "Following", value: formatCompact(following), pad: "pl-2 sm:pl-3" },
+            ].map((item) => (
+              <div key={item.label} className={`min-w-0 overflow-hidden ${item.pad}`}>
+                <div className="text-[18px] sm:text-[21px] font-semibold tracking-[-0.02em] text-[var(--apple-ink)] tabular-nums leading-tight truncate">
+                  {item.value}
+                </div>
+                <div className="text-[9.5px] sm:text-[10.5px] font-medium uppercase tracking-[0.03em] sm:tracking-[0.06em] text-[var(--apple-gray-2)] mt-1 whitespace-nowrap truncate">
+                  {item.label}
+                </div>
               </div>
-              <div className="text-[11px] font-medium uppercase tracking-[0.1em] text-[var(--apple-gray-2)] mt-1">
-                Posts
-              </div>
-            </div>
-            <div className="px-3">
-              <div className="text-[21px] font-semibold tracking-[-0.02em] text-[var(--apple-ink)] tabular-nums leading-tight">
-                {formatCompact(followers)}
-              </div>
-              <div className="text-[11px] font-medium uppercase tracking-[0.1em] text-[var(--apple-gray-2)] mt-1">
-                Followers
-              </div>
-            </div>
-            <div className="pl-3">
-              <div className="text-[21px] font-semibold tracking-[-0.02em] text-[var(--apple-ink)] tabular-nums leading-tight">
-                {formatCompact(following)}
-              </div>
-              <div className="text-[11px] font-medium uppercase tracking-[0.1em] text-[var(--apple-gray-2)] mt-1">
-                Following
-              </div>
-            </div>
+            ))}
           </div>
 
           {/* Bio */}
