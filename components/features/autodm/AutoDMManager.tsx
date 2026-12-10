@@ -312,26 +312,34 @@ export default function AutoDMManager() {
             [];
 
         const mappedMedia = rawMediaArray.map((item: any, index: number) => {
-          const autoFoundUrl = Object.values(item).find(
+          const fallbackImage = Object.values(item).find(
             (val) =>
               typeof val === "string" &&
-              (val.startsWith("http://") || val.startsWith("https://")),
+              (val.startsWith("http://") || val.startsWith("https://")) &&
+              !val.includes("instagram.com/p/") &&
+              !val.includes("instagram.com/reel/"),
           );
+          const rawMediaType = String(item.mediaType || item.media_type || "IMAGE").toUpperCase();
+          const rawProductType = String(item.mediaProductType || item.media_product_type || "").toUpperCase();
+          const isReel = rawProductType === "REELS" || rawMediaType === "VIDEO" || rawMediaType === "REEL";
           return {
             id: item.id || item.mediaId || item.igId || `fallback-id-${index}`,
             url:
-              autoFoundUrl ||
+              item.imgUrl ||
               item.thumbnailUrl ||
               item.mediaUrl ||
               item.imageUrl ||
               item.url ||
+              fallbackImage ||
               null,
-            permalink: item.permalink || item.mediaUrl || autoFoundUrl || "#",
+            permalink: typeof item.permalink === "string" && item.permalink.startsWith("http") ? item.permalink : "",
             caption: item.caption || "",
-            likeCount: item.likeCount || item.like_count || 0,
-            commentsCount: item.commentsCount || item.comments_count || 0,
-            mediaType: item.mediaType || item.media_type || "POST",
-            hasActiveAutomation: item.hasActiveAutomation || false,
+            likeCount: item.likeCount ?? item.like_count ?? 0,
+            commentsCount: item.commentsCount ?? item.comments_count ?? 0,
+            mediaType: isReel ? "REEL" : "POST",
+            rawMediaType,
+            mediaProductType: rawProductType,
+            hasActiveAutomation: Boolean(item.hasActiveAutomation),
           };
         });
         setAvailableMedia(mappedMedia);
@@ -374,16 +382,62 @@ export default function AutoDMManager() {
 
       if (response.ok) {
         const ruleData = await response.json();
+        const mediaIdToEdit = automation.id || automation.mediaId;
+        const activeInstagramId = localStorage.getItem("activeInstagramId");
+
+        let resolvedPermalink = ruleData.media?.permalink || "";
+        let resolvedType = ruleData.media?.mediaType || "";
+        let resolvedLikes = 0;
+        let resolvedComments = 0;
+
+        // If older saved rule doesn't have permalink/mediaType yet, look up from IG media endpoint
+        const cachedMatch = availableMedia.find((m) => m.id === mediaIdToEdit);
+        if (cachedMatch) {
+          resolvedPermalink = resolvedPermalink || cachedMatch.permalink || "";
+          resolvedType = resolvedType || cachedMatch.mediaType || "";
+          resolvedLikes = cachedMatch.likeCount || 0;
+          resolvedComments = cachedMatch.commentsCount || 0;
+        } else if (activeInstagramId && !String(mediaIdToEdit).startsWith("UNIVERSAL_")) {
+          try {
+            const mediaRes = await fetch(`/api/v1/getAll/my_media/${activeInstagramId}`, {
+              headers: { Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "true" },
+            });
+            if (mediaRes.ok) {
+              const mediaJson = await mediaRes.json();
+              const arr: any[] = Array.isArray(mediaJson)
+                ? mediaJson
+                : (Object.values(mediaJson).find((v) => Array.isArray(v)) as any[]) || [];
+              const found = arr.find((item: any) => item.id === mediaIdToEdit || item.mediaId === mediaIdToEdit);
+              if (found) {
+                resolvedPermalink = resolvedPermalink || found.permalink || "";
+                const rawType = String(found.mediaType || found.media_type || "").toUpperCase();
+                const rawProd = String(found.mediaProductType || found.media_product_type || "").toUpperCase();
+                resolvedType = resolvedType || (rawProd === "REELS" || rawType === "VIDEO" || rawType === "REEL" ? "REEL" : "POST");
+                resolvedLikes = found.likeCount ?? found.like_count ?? 0;
+                resolvedComments = found.commentsCount ?? found.comments_count ?? 0;
+              }
+            }
+          } catch {
+            // Non-blocking fallback
+          }
+        }
+
+        const isUniversalEdit = String(mediaIdToEdit).startsWith("UNIVERSAL_") || resolvedType === "GLOBAL";
+        const normalizedEditType = isUniversalEdit
+          ? "GLOBAL"
+          : String(resolvedType).toUpperCase().includes("REEL") || String(resolvedType).toUpperCase() === "VIDEO"
+            ? "REEL"
+            : "POST";
 
         setAvailableMedia([
           {
-            id: automation.id || automation.mediaId,
+            id: mediaIdToEdit,
             url: automation.thumbnailUrl,
             caption: automation.caption,
-            mediaType: "POST",
-            permalink: "#",
-            likeCount: 0,
-            commentsCount: 0,
+            mediaType: normalizedEditType,
+            permalink: resolvedPermalink,
+            likeCount: resolvedLikes,
+            commentsCount: resolvedComments,
           },
         ]);
 
@@ -630,6 +684,8 @@ export default function AutoDMManager() {
           isActive: true,
           caption: truncatedCaption,
           thumbnailUrl: isGlobal ? "" : (selectedMediaData?.url || ""),
+          mediaType: isGlobal ? "GLOBAL" : (selectedMediaData?.mediaType || "POST"),
+          permalink: isGlobal ? "" : (selectedMediaData?.permalink || ""),
           businessIgUserId: activeInstagramId,
         },
         triggerKeywords: formData.isTriggerless ? [] : formData.triggerKeywords,
@@ -758,6 +814,7 @@ export default function AutoDMManager() {
           onClose={() => setIsPreviewOpen(false)}
           formData={formData}
           selectedMediaData={selectedMediaData}
+          accountUsername={automations[0]?.username}
         />
         <InstagramSettingsModal
           isOpen={isSettingsModalOpen}

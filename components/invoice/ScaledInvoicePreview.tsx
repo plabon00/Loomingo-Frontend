@@ -123,6 +123,7 @@ export function buildInvoicePreviewData(inv: any): { invoiceData: any; lineItems
       currency: d.currency || "INR",
       campaignName: d.campaignName || inv.campaignName || "",
       deliverables: d.deliverables || "",
+      paymentDetails: d.paymentDetails || inv.paymentDetails || null,
     },
     lineItems,
   };

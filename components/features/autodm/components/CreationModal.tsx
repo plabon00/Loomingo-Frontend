@@ -1,23 +1,29 @@
-import { useState, useRef, useEffect } from "react";
+import { useRef, useState, useEffect } from "react";
 import gsap from "gsap";
 import { useGSAP } from "@gsap/react";
 import {
   X,
   ChevronLeft,
+  ChevronRight,
   Image as ImageIcon,
+  Film,
   Trash2,
   Heart,
   MessageCircle,
   ExternalLink,
   Plus,
   Lock,
-  Type,
   CopyPlus,
   Upload,
   Eye,
   Loader2,
   Globe,
-  Zap
+  Zap,
+  Check,
+  History,
+  UserPlus,
+  RefreshCw,
+  Pencil,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,18 +32,68 @@ import {
   DialogContent,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { FormData } from "../types";
+import { FormData, COMMENT_REPLY_TEMPLATES, pickNextCommentTemplate } from "../types";
+import { FormSafetyPromise } from "@/components/ui/privacy-promise";
 
-// ————— Theme tokens —————
-const INK = "#1d1d1f";
-const PRIMARY = "#0066cc";
-const PAPER = "#f5f5f7";
+// Apple Settings inputs & controls
+const appleInputCls =
+  "w-full h-10 px-3.5 text-[14px] bg-white border border-[#d2d2d7] rounded-xl text-[#1d1d1f] placeholder:text-[#86868b] focus-visible:border-[#0066cc] focus-visible:ring-2 focus-visible:ring-[#0066cc]/15 focus-visible:outline-none transition-all shadow-none";
 
-const uniformButtonInputClass =
-  "w-full h-11 px-4 text-sm bg-white border border-[var(--apple-hairline)] rounded-[20px] font-semibold !text-[var(--apple-ink)] transition-all focus-visible:ring-1 focus-visible:ring-[var(--apple-blue)]/30 shadow-sm !placeholder-zinc-400 placeholder:font-normal text-center hover:border-[var(--apple-blue)]/35 cursor-pointer focus:bg-white";
+const appleButtonInputCls =
+  "w-full h-10 pl-3.5 pr-9 text-[14px] font-medium bg-[#0066cc]/[0.03] border-[1.5px] border-dotted border-[#0066cc]/60 rounded-xl text-[#0066cc] placeholder:text-[#86868b] placeholder:font-normal text-center focus:bg-white focus-visible:border-[#0066cc] focus-visible:ring-2 focus-visible:ring-[#0066cc]/15 focus-visible:outline-none transition-all shadow-none";
 
-const uniformTextAreaClass =
-  "w-full text-sm border border-[var(--apple-hairline)] rounded-2xl p-4 bg-white focus:ring-1 focus:ring-[var(--apple-blue)]/30 outline-none min-h-[90px] !text-[var(--apple-ink)] !placeholder-zinc-400 shadow-sm transition-all";
+const appleTextAreaCls =
+  "w-full text-[14px] border border-[#d2d2d7] rounded-xl p-3.5 bg-white text-[#1d1d1f] placeholder:text-[#86868b] focus:border-[#0066cc] focus:ring-2 focus:ring-[#0066cc]/15 outline-none min-h-[86px] transition-all resize-y";
+
+function getMediaKindLabel(media: any): "Reel" | "Post" | "Universal" {
+  if (!media) return "Post";
+  const mType = String(media.mediaType || media.media_type || "").toUpperCase();
+  const pType = String(media.mediaProductType || media.media_product_type || "").toUpperCase();
+  if (mType === "GLOBAL" || String(media.id || "").startsWith("UNIVERSAL_")) {
+    return "Universal";
+  }
+  if (pType === "REELS" || mType === "VIDEO" || mType === "REEL") {
+    return "Reel";
+  }
+  return "Post";
+}
+
+function getSafePermalink(media: any): string | null {
+  const url = typeof media?.permalink === "string" ? media.permalink.trim() : "";
+  if (url.startsWith("https://") || url.startsWith("http://")) {
+    return url;
+  }
+  return null;
+}
+
+function IosSwitch({
+  checked,
+  onToggle,
+  ariaLabel,
+}: {
+  checked: boolean;
+  onToggle: () => void;
+  ariaLabel: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={ariaLabel}
+      onClick={onToggle}
+      className={`w-[46px] h-[28px] rounded-full transition-colors duration-200 relative shrink-0 cursor-pointer ${
+        checked ? "bg-[#34c759]" : "bg-[#e5e5ea]"
+      }`}
+    >
+      <span
+        className={`size-[24px] bg-white rounded-full absolute top-[2px] left-[2px] shadow-[0_1px_3px_rgba(0,0,0,0.2)] transition-transform duration-200 ${
+          checked ? "translate-x-[18px]" : "translate-x-0"
+        }`}
+      />
+    </button>
+  );
+}
 
 interface CreationModalProps {
   isOpen: boolean;
@@ -70,17 +126,23 @@ export function CreationModal({
   handleSelectMedia,
   selectedMediaData,
   setIsPreviewOpen,
-  handleSubmit
+  handleSubmit,
 }: CreationModalProps) {
-  
   const repliesContainerRef = useRef<HTMLDivElement>(null);
+  const [mediaFilter, setMediaFilter] = useState<"all" | "POST" | "REEL">("all");
+
+  useEffect(() => {
+    if (isOpen && modalStep === 0) {
+      setMediaFilter("all");
+    }
+  }, [isOpen, modalStep]);
 
   useGSAP(() => {
     if (formData.replyPublicly && repliesContainerRef.current) {
       gsap.fromTo(
         ".gsap-reply-item",
-        { opacity: 0, y: 15 },
-        { opacity: 1, y: 0, duration: 0.4, stagger: 0.1, ease: "power2.out" }
+        { opacity: 0, y: 10 },
+        { opacity: 1, y: 0, duration: 0.28, stagger: 0.06, ease: "power2.out" }
       );
     }
   }, [formData.replyPublicly, formData.commentReplies.length]);
@@ -122,22 +184,23 @@ export function CreationModal({
     }));
   };
 
-  const handleImageSelect = (elemId: string) => (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (file.size > 5 * 1024 * 1024) {
-      alert("Image must be less than 5MB.");
-      return;
-    }
-    setFormData((prev) => ({
-      ...prev,
-      elements: prev.elements.map((el) =>
-        el.id === elemId
-          ? { ...el, imageFile: file, imageUrl: URL.createObjectURL(file) }
-          : el
-      ),
-    }));
-  };
+  const handleImageSelect =
+    (elemId: string) => (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      if (file.size > 5 * 1024 * 1024) {
+        alert("Image must be less than 5MB.");
+        return;
+      }
+      setFormData((prev) => ({
+        ...prev,
+        elements: prev.elements.map((el) =>
+          el.id === elemId
+            ? { ...el, imageFile: file, imageUrl: URL.createObjectURL(file) }
+            : el
+        ),
+      }));
+    };
 
   const addFinalButton = () => {
     if (formData.finalGoalMessage.buttons.length < 3) {
@@ -154,7 +217,11 @@ export function CreationModal({
     }
   };
 
-  const updateFinalButton = (index: number, field: "text" | "url", value: string) => {
+  const updateFinalButton = (
+    index: number,
+    field: "text" | "url",
+    value: string
+  ) => {
     setFormData((prev) => {
       const newButtons = [...prev.finalGoalMessage.buttons];
       newButtons[index] = { ...newButtons[index], [field]: value };
@@ -175,401 +242,761 @@ export function CreationModal({
     }));
   };
 
+  const selectedMediaKind = getMediaKindLabel(selectedMediaData);
+  const selectedMediaPermalink = getSafePermalink(selectedMediaData);
+  const isUniversalSelected =
+    formData.mediaId === "GLOBAL" ||
+    String(formData.mediaId || "").startsWith("UNIVERSAL_") ||
+    selectedMediaKind === "Universal";
+
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent 
+      <DialogContent
         aria-describedby={undefined}
-        className="w-[95%] max-w-[420px] p-0 border-[var(--apple-hairline)] bg-white rounded-[18px] overflow-hidden flex flex-col h-[90dvh] md:aspect-[9/16] md:h-auto md:max-h-[90vh] sm:rounded-[18px] shadow-2xl [&>button:last-child]:hidden outline-none gap-0"
-        style={{ backgroundColor: PAPER }}
+        onPointerDownOutside={(e) => {
+          if ((e.target as HTMLElement)?.closest?.('[data-preview-modal="true"]')) {
+            e.preventDefault();
+          }
+        }}
+        onFocusOutside={(e) => {
+          if ((e.target as HTMLElement)?.closest?.('[data-preview-modal="true"]')) {
+            e.preventDefault();
+          }
+        }}
+        className="font-apple w-[96%] max-w-[520px] p-0 border border-[#e5e5ea] bg-[#f5f5f7] rounded-3xl overflow-hidden flex flex-col h-[90dvh] md:h-auto md:max-h-[88vh] shadow-2xl [&>button:last-child]:hidden outline-none gap-0"
       >
         <DialogTitle className="sr-only">Automation Setup</DialogTitle>
-        
-        {/* Modal Header */}
-            <div className="flex items-center justify-between p-5 border-b border-[var(--apple-hairline)] shrink-0 bg-white">
-              {modalStep > 0 && !isEditing ? (
-                <button
-                  onClick={() => setModalStep((s) => s - 1)}
-                  className="p-2 rounded-full hover:bg-zinc-100 transition-colors text-zinc-500"
-                  disabled={isSubmitting}
-                >
-                  <ChevronLeft className="size-5" />
-                </button>
-              ) : (
-                <div className="w-9" />
-              )}
 
-              <div className="text-center">
-                <h3 className="font-semibold text-lg" style={{ color: INK }}>
-                  {modalStep === 0
-                    ? "Select Post"
-                    : isEditing
-                      ? "Edit Automation"
-                      : "Setup Automation"}
-                </h3>
-                {modalStep > 0 && !isEditing && (
-                  <p className="text-xs text-zinc-500 font-medium mt-0.5">
-                    Step {modalStep} of 3
-                  </p>
-                )}
-              </div>
-
+        {/* Sticky Apple Settings Header */}
+        <div className="bg-white/95 backdrop-blur-md px-5 pt-4 pb-3.5 border-b border-[#e5e5ea] shrink-0">
+          <div className="flex items-center justify-between gap-2">
+            {modalStep > 0 && !isEditing ? (
               <button
-                onClick={onClose}
-                className="p-2 rounded-full hover:bg-zinc-100 transition-colors text-zinc-500"
+                type="button"
+                onClick={() => setModalStep((s) => s - 1)}
+                className="inline-flex items-center gap-0.5 text-[14px] font-medium text-[#0066cc] hover:underline cursor-pointer shrink-0 -ml-1 px-1 py-1"
                 disabled={isSubmitting}
               >
-                <X className="size-5" />
+                <ChevronLeft className="size-4" />
+                <span>{modalStep === 1 ? "Posts" : "Back"}</span>
               </button>
+            ) : (
+              <div className="w-12" />
+            )}
+
+            <div className="text-center min-w-0">
+              <h3 className="font-semibold text-[17px] text-[#1d1d1f] tracking-tight truncate">
+                {modalStep === 0
+                  ? "Select Post or Reel"
+                  : isEditing
+                    ? "Edit Automation"
+                    : "New Automation"}
+              </h3>
+              <p className="text-[12px] text-[#6e6e73] mt-0.5">
+                {modalStep === 0
+                  ? "Pick which Instagram content triggers DMs"
+                  : `Step ${modalStep} of 3 · ${
+                      modalStep === 1
+                        ? "Triggers & Reply"
+                        : modalStep === 2
+                          ? "Opening DM & Follow"
+                          : "Final Delivery"
+                    }`}
+              </p>
             </div>
 
-            {/* Modal Body (Scrollable) */}
-            <div className="flex-1 overflow-y-auto p-5 custom-scrollbar">
-              {/* SCREEN 0: Select Media */}
-              {modalStep === 0 && (
-                <div className="space-y-4">
-                  <p className="text-sm text-zinc-500 text-center mb-6">
-                    Select an Instagram post or reel to automate.
-                  </p>
-                  {isLoadingMedia ? (
-                    <div className="flex justify-center py-10 animate-pulse text-zinc-300">
-                      <ImageIcon className="size-10" />
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-3 gap-3">
-                      {/* Universal / Any Post Card */}
-                      <div
-                        onClick={() => handleSelectMedia("GLOBAL")}
-                        className={`relative aspect-square rounded-xl overflow-hidden border-2 transition-all bg-gradient-to-br from-zinc-50 to-zinc-100 shadow-sm cursor-pointer flex flex-col items-center justify-center p-2 text-center group ${formData.mediaId === "GLOBAL" ? "border-zinc-900 shadow-md scale-[1.02]" : "border-zinc-200 hover:border-zinc-300 hover:opacity-90"}`}
-                      >
-                        <div className="w-10 h-10 rounded-full bg-white shadow-sm flex items-center justify-center mb-2 group-hover:scale-110 transition-transform">
-                          <Globe className="size-5 text-zinc-800" />
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close automation modal"
+              className="size-8 rounded-full bg-[#f5f5f7] hover:bg-[#e5e5ea] text-[#1d1d1f] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+              disabled={isSubmitting}
+            >
+              <X className="size-4" />
+            </button>
+          </div>
+
+          {/* iOS Segmented Control for Steps 1–3 */}
+          {modalStep > 0 && (
+            <div className="mt-3.5 bg-[#e5e5ea]/85 p-1 rounded-xl grid grid-cols-3 gap-1">
+              {(
+                [
+                  { step: 1, label: "1. Triggers" },
+                  { step: 2, label: "2. Opening" },
+                  { step: 3, label: "3. Delivery" },
+                ] as const
+              ).map(({ step, label }) => {
+                const active = modalStep === step;
+                const canJump =
+                  isEditing ||
+                  step <= modalStep ||
+                  (modalStep === 1 && !isStep1MissingKeywords && step === 2);
+                return (
+                  <button
+                    key={step}
+                    type="button"
+                    disabled={!canJump}
+                    onClick={() => {
+                      if (modalStep === 1 && step > 1 && formData.keywordInput.trim()) {
+                        commitKeywordInput();
+                      }
+                      if (canJump) setModalStep(step);
+                    }}
+                    className={`py-1.5 px-2 rounded-[9px] text-[12px] font-medium transition-all truncate ${
+                      active
+                        ? "bg-white text-[#1d1d1f] shadow-[0_1px_2px_rgba(0,0,0,0.08)] cursor-pointer"
+                        : canJump
+                          ? "text-[#6e6e73] hover:text-[#1d1d1f] cursor-pointer"
+                          : "text-[#8e8e93] cursor-not-allowed"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Scrollable Apple Settings Body */}
+        <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-5 space-y-5 bg-[#f5f5f7] custom-scrollbar">
+          {/* SCREEN 0: Select Post / Reel (Apple Design Language) */}
+          {modalStep === 0 && (() => {
+            const postsCount = availableMedia.filter((m) => getMediaKindLabel(m) === "Post").length;
+            const reelsCount = availableMedia.filter((m) => getMediaKindLabel(m) === "Reel").length;
+            const visibleMedia = availableMedia.filter((m) => {
+              if (mediaFilter === "all") return true;
+              const kind = getMediaKindLabel(m);
+              return mediaFilter === "REEL" ? kind === "Reel" : kind === "Post";
+            });
+
+            return (
+              <div className="space-y-5">
+                {/* Section 1: Universal Rule — Visual Card Explaining Account-Wide Coverage */}
+                <section>
+                  <div className="flex items-center justify-between px-1 mb-2">
+                    <h4 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[#6e6e73]">
+                      Account-Wide Fallback
+                    </h4>
+                    <span className="text-[11px] font-medium text-[#0066cc]">
+                      All Posts &amp; Reels
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleSelectMedia("GLOBAL")}
+                    className={`w-full text-left bg-white rounded-2xl border p-3.5 sm:p-4 transition-all cursor-pointer group ${
+                      formData.mediaId === "GLOBAL"
+                        ? "border-[#0066cc] ring-2 ring-[#0066cc]/20 shadow-sm"
+                        : "border-[#e5e5ea] hover:border-[#0066cc]/50"
+                    }`}
+                  >
+                    <div className="flex items-center gap-3.5">
+                      {/* Visual Mini-Diagram: 3 Posts/Reels covered by 1 Universal Rule */}
+                      <div className="w-[88px] h-[68px] rounded-xl bg-[#f5f5f7] border border-[#e5e5ea] p-1.5 flex flex-col justify-between shrink-0">
+                        <div className="grid grid-cols-3 gap-1 flex-1">
+                          <div className="rounded-[5px] bg-white border border-[#e5e5ea] flex items-center justify-center">
+                            <ImageIcon className="size-2.5 text-[#86868b]" />
+                          </div>
+                          <div className="rounded-[5px] bg-white border border-[#e5e5ea] flex items-center justify-center">
+                            <Film className="size-2.5 text-[#0066cc]" />
+                          </div>
+                          <div className="rounded-[5px] bg-white border border-[#e5e5ea] flex items-center justify-center">
+                            <ImageIcon className="size-2.5 text-[#86868b]" />
+                          </div>
                         </div>
-                        <span className="text-[11px] font-bold text-zinc-900 leading-tight">Universal<br/>Rule</span>
-                        <p className="text-[8px] text-zinc-500 mt-1 leading-tight px-1">Applies to all posts</p>
+                        <div className="mt-1 h-4 rounded-md bg-[#0066cc]/12 flex items-center justify-center gap-1 px-1">
+                          <Globe className="size-2.5 text-[#0066cc]" />
+                          <span className="text-[9px] font-semibold text-[#0066cc] truncate">
+                            1 Rule → All
+                          </span>
+                        </div>
                       </div>
 
-                      {availableMedia.map((media) => (
+                      <div className="flex-1 min-w-0 space-y-0.5">
+                        <div className="flex items-center gap-2">
+                          <p className="text-[14px] sm:text-[15px] font-semibold text-[#1d1d1f] truncate">
+                            Universal Rule
+                          </p>
+                          <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-[#0066cc]/10 text-[#0066cc] shrink-0">
+                            Any Post
+                          </span>
+                        </div>
+                        <p className="text-[12px] text-[#6e6e73] leading-snug">
+                          Automatically replies when viewers comment on any post or reel that doesn&rsquo;t have a specific rule.
+                        </p>
+                      </div>
+
+                      <ChevronRight className="size-4 text-[#c7c7cc] group-hover:text-[#0066cc] group-hover:translate-x-0.5 transition-all shrink-0" />
+                    </div>
+                  </button>
+                  <p className="text-[11px] text-[#6e6e73] px-1 mt-1.5">
+                    Max 1 active Universal Rule per account. Specific post rules always take priority.
+                  </p>
+                </section>
+
+                {/* Section 2: Specific Instagram Posts & Reels */}
+                <section>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-1 mb-2.5">
+                    <h4 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[#6e6e73]">
+                      Or Choose a Specific Post / Reel
+                    </h4>
+
+                    {/* iOS Mini Segmented Filter */}
+                    <div className="bg-[#e5e5ea]/80 p-0.5 rounded-xl grid grid-cols-3 gap-0.5 w-full sm:w-auto sm:min-w-[210px]">
+                      {(
+                        [
+                          { id: "all", label: `All (${availableMedia.length})` },
+                          { id: "POST", label: `Posts (${postsCount})` },
+                          { id: "REEL", label: `Reels (${reelsCount})` },
+                        ] as const
+                      ).map((tab) => {
+                        const active = mediaFilter === tab.id;
+                        return (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            onClick={() => setMediaFilter(tab.id)}
+                            className={`py-1 px-2 rounded-[9px] text-[11px] font-medium transition-all cursor-pointer truncate ${
+                              active
+                                ? "bg-white text-[#1d1d1f] shadow-[0_1px_2px_rgba(0,0,0,0.08)]"
+                                : "text-[#6e6e73] hover:text-[#1d1d1f]"
+                            }`}
+                          >
+                            {tab.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {isLoadingMedia ? (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 animate-pulse">
+                      {Array.from({ length: 6 }).map((_, i) => (
                         <div
-                          key={media.id}
-                          onClick={() => !media.hasActiveAutomation && handleSelectMedia(media.id)}
-                          className={`relative aspect-square rounded-xl overflow-hidden border-2 transition-all bg-white shadow-sm ${
-                            media.hasActiveAutomation 
-                              ? "cursor-not-allowed border-zinc-200" 
-                              : `cursor-pointer ${formData.mediaId === media.id ? "border-zinc-900 shadow-md scale-[1.02]" : "border-transparent hover:opacity-80"}`
-                          }`}
+                          key={i}
+                          className="rounded-2xl bg-white border border-[#e5e5ea] overflow-hidden"
                         >
-                          {media.url ? (
-                            <img
-                              src={media.url}
-                              alt="IG Post"
-                              className={`w-full h-full object-cover ${media.hasActiveAutomation ? "opacity-30 grayscale" : ""}`}
-                            />
-                          ) : (
-                            <div className="w-full h-full flex items-center justify-center text-zinc-400">
-                              <ImageIcon className={`size-6 ${media.hasActiveAutomation ? "opacity-20" : "opacity-50"}`} />
-                            </div>
-                          )}
-                          {media.hasActiveAutomation && (
-                            <div className="absolute inset-0 flex items-center justify-center bg-zinc-900/10 backdrop-blur-[1px]">
-                              <span className="bg-zinc-900/80 text-white text-[10px] font-bold px-2 py-1 rounded uppercase tracking-wider text-center">Active<br/>Automation</span>
-                            </div>
-                          )}
+                          <div className="aspect-square bg-[#e5e5ea]/50" />
+                          <div className="p-2.5 space-y-1.5">
+                            <div className="h-3 w-3/4 rounded-full bg-[#e5e5ea]" />
+                            <div className="h-2.5 w-1/2 rounded-full bg-[#f5f5f7]" />
+                          </div>
                         </div>
                       ))}
                     </div>
-                  )}
-                </div>
-              )}
-
-              {/* SCREEN 1: Triggers & Comment */}
-              {modalStep === 1 && (
-                <div className="space-y-5 flex flex-col h-full">
-                  {/* Selected Media Preview Card */}
-                  {selectedMediaData && (
-                    <div className="flex gap-4 p-4 border border-zinc-200 rounded-2xl bg-white shadow-sm mb-2">
-                      <div className="w-20 h-20 shrink-0 rounded-xl overflow-hidden bg-zinc-100 relative">
-                        <div className="absolute top-1 right-1 bg-black/60 text-white text-[8px] px-1.5 py-0.5 rounded font-semibold uppercase tracking-wider z-10">
-                          {selectedMediaData.mediaType.replace("_", " ")}
-                        </div>
-                        {selectedMediaData.url ? (
-                          <img
-                            src={selectedMediaData.url}
-                            alt="Selected"
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center">
-                            <ImageIcon className="size-5 opacity-40 text-zinc-500" />
-                          </div>
-                        )}
-                      </div>
-                      <div className="flex-1 min-w-0 flex flex-col">
-                        <p
-                          className="text-xs text-zinc-500 line-clamp-2 mb-2 font-medium"
-                          title={selectedMediaData.caption}
-                        >
-                          {selectedMediaData.caption || "No caption available"}
-                        </p>
-                        <div className="flex items-center gap-4 text-xs font-semibold text-zinc-600 mb-3 mt-auto">
-                          <span className="flex items-center gap-1.5">
-                            <Heart className="size-3.5 text-zinc-400" />{" "}
-                            {selectedMediaData.likeCount}
-                          </span>
-                          <span className="flex items-center gap-1.5">
-                            <MessageCircle className="size-3.5 text-zinc-400" />{" "}
-                            {selectedMediaData.commentsCount}
-                          </span>
-                        </div>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="h-7 text-[10px] px-3 w-fit bg-zinc-50 border-zinc-200 text-zinc-900 rounded-lg hover:bg-zinc-100 transition-colors"
-                          onClick={() =>
-                            window.open(selectedMediaData.permalink, "_blank")
-                          }
-                        >
-                          <ExternalLink className="size-3 mr-1.5" /> View on IG
-                        </Button>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Trigger Mode */}
-                  <div className="p-5 border border-zinc-200 rounded-2xl bg-white shadow-sm space-y-4">
-                    <div className="flex items-center justify-between">
-                      <div className="pr-4">
-                        <h4 className="text-sm font-semibold text-zinc-900 flex items-center gap-1.5">
-                          <Zap className="size-3.5 text-zinc-500" /> Reply to ANY comment
-                        </h4>
-                        <p className="text-xs text-zinc-500 mt-1">
-                          No keyword required — every comment on this post triggers the DM.
-                        </p>
-                      </div>
-                      <button
-                        onClick={() =>
-                          setFormData({
-                            ...formData,
-                            isTriggerless: !formData.isTriggerless,
-                          })
-                        }
-                        className={`w-12 h-6 rounded-full transition-colors relative shadow-inner shrink-0 ${formData.isTriggerless ? "bg-zinc-900" : "bg-zinc-200"}`}
-                      >
-                        <div
-                          className={`w-5 h-5 bg-white rounded-full absolute top-0.5 shadow-sm transition-transform ${formData.isTriggerless ? "translate-x-6" : "translate-x-0.5"}`}
-                        />
-                      </button>
-                    </div>
-
-                    {/* Keywords are irrelevant in triggerless mode — hide the input */}
-                    {!formData.isTriggerless && (
-                      <div className="pt-4 border-t border-zinc-100 animate-in fade-in slide-in-from-top-2 duration-200">
-                        <label className="text-sm font-semibold text-zinc-900 mb-1 block">
-                          Trigger Keywords
-                        </label>
-                        <p className="text-xs text-zinc-500 mb-4">
-                          Pro Tip: Emojis work perfectly! Users don't need to type the exact word—if they include your emoji anywhere in their comment, we'll catch it.
-                        </p>
-                        <div className="flex flex-wrap gap-2 mb-3">
-                          <span
-                            title="Built-in default trigger — always active regardless of your selected keywords"
-                            className="bg-zinc-900 text-white px-3 py-1 rounded-full text-xs flex items-center gap-1.5 font-semibold shadow-sm"
-                          >
-                            <span>🙌</span>
-                            <span className="text-[10px] font-medium text-zinc-300">Default</span>
-                          </span>
-                          {formData.triggerKeywords.map((kw) => (
-                            <span
-                              key={kw}
-                              className="bg-zinc-100 border border-zinc-200 text-zinc-700 px-3 py-1 rounded-full text-xs flex items-center font-semibold shadow-sm"
-                            >
-                              {kw}{" "}
-                              <X
-                                className="size-3 ml-2 cursor-pointer hover:text-zinc-900"
-                                onClick={() => removeKeyword(kw)}
-                              />
-                            </span>
-                          ))}
-                        </div>
-                        <div className="flex gap-2">
-                          <Input
-                            value={formData.keywordInput}
-                            onChange={(e) =>
-                              setFormData({
-                                ...formData,
-                                keywordInput: e.target.value,
-                              })
-                            }
-                            onKeyDown={handleAddKeyword}
-                            placeholder="Type a keyword or emoji (e.g. 'Link', 🎁) and press Enter"
-                            /* FIXED VISIBILITY: Added !text-zinc-900 and placeholder:text-zinc-500 */
-                            className="!text-zinc-900 placeholder:text-zinc-500 bg-zinc-50 border-zinc-200 focus-visible:ring-zinc-300 rounded-xl flex-1"
-                          />
-                          <Button
-                            type="button"
-                            variant="outline"
-                            onClick={commitKeywordInput}
-                            disabled={!formData.keywordInput.trim()}
-                            className="rounded-xl border-zinc-200 text-zinc-800 hover:bg-zinc-100 px-4 shrink-0"
-                          >
-                            Add
-                          </Button>
-                        </div>
-                        {formData.triggerKeywords.length === 0 && (
-                          <p className="text-[11px] font-medium text-amber-600 mt-2">
-                            Add at least one trigger keyword above (or turn on &ldquo;Reply to ANY comment&rdquo;) to continue.
-                          </p>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Retroactive viral-post backfill toggle (specific-post rules only) */}
-                    {formData.mediaId !== "GLOBAL" && !formData.mediaId?.startsWith("UNIVERSAL_") && (
-                      <div className="pt-4 border-t border-zinc-100 flex items-center justify-between gap-4">
-                        <div>
-                          <h4 className="text-sm font-semibold text-zinc-900">
-                            Include previous commenters (last 7 days)
-                          </h4>
-                          <p className="text-xs text-zinc-500 mt-1">
-                            Slowly queue matching users who already commented before you turned this on (1 DM per person on this post).
-                          </p>
-                        </div>
+                  ) : visibleMedia.length === 0 ? (
+                    <div className="bg-white rounded-2xl border border-[#e5e5ea] p-7 text-center space-y-2">
+                      <ImageIcon className="size-7 text-[#86868b] mx-auto" />
+                      <p className="text-[14px] font-semibold text-[#1d1d1f]">
+                        {availableMedia.length === 0
+                          ? "No Instagram posts loaded yet"
+                          : `No ${mediaFilter === "REEL" ? "Reels" : "Posts"} found`}
+                      </p>
+                      <p className="text-[12px] text-[#6e6e73] max-w-xs mx-auto">
+                        {mediaFilter !== "all"
+                          ? "Try switching back to All to see your other uploaded content."
+                          : "Use Universal Rule above or publish a post on Instagram first."}
+                      </p>
+                      {mediaFilter !== "all" && (
                         <button
                           type="button"
-                          onClick={() =>
-                            setFormData({
-                              ...formData,
-                              backfillExistingComments: !formData.backfillExistingComments,
-                            })
-                          }
-                          className={`w-12 h-6 rounded-full transition-colors relative shadow-inner shrink-0 ${formData.backfillExistingComments ? "bg-zinc-900" : "bg-zinc-200"}`}
+                          onClick={() => setMediaFilter("all")}
+                          className="text-[12px] font-medium text-[#0066cc] hover:underline cursor-pointer"
                         >
-                          <div
-                            className={`w-5 h-5 bg-white rounded-full absolute top-0.5 shadow-sm transition-transform ${formData.backfillExistingComments ? "translate-x-6" : "translate-x-0.5"}`}
-                          />
+                          Show All Content
                         </button>
-                      </div>
-                    )}
-                  </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                      {visibleMedia.map((media) => {
+                        const kind = getMediaKindLabel(media);
+                        const isReel = kind === "Reel";
+                        const isSelected = formData.mediaId === media.id;
+                        const isBusyRule = Boolean(media.hasActiveAutomation);
+                        return (
+                          <button
+                            type="button"
+                            key={media.id}
+                            disabled={isBusyRule}
+                            onClick={() => !isBusyRule && handleSelectMedia(media.id)}
+                            className={`rounded-2xl bg-white border overflow-hidden text-left transition-all flex flex-col group ${
+                              isBusyRule
+                                ? "cursor-not-allowed border-[#e5e5ea] opacity-80"
+                                : isSelected
+                                  ? "cursor-pointer border-[#0066cc] ring-2 ring-[#0066cc]/25 shadow-sm"
+                                  : "cursor-pointer border-[#e5e5ea] hover:border-[#0066cc]/55 hover:shadow-md"
+                            }`}
+                          >
+                            {/* Media Thumbnail Stage */}
+                            <div className="relative w-full aspect-square bg-[#f5f5f7] overflow-hidden">
+                              {/* Top Side Pill: Post or Reel */}
+                              <span className="absolute top-2 left-2 z-10 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/75 backdrop-blur-md text-white text-[10px] font-semibold tracking-tight shadow-sm">
+                                {isReel ? (
+                                  <Film className="size-2.5 shrink-0" />
+                                ) : (
+                                  <ImageIcon className="size-2.5 shrink-0" />
+                                )}
+                                <span>{isReel ? "Reel" : "Post"}</span>
+                              </span>
 
-                  {/* Auto-Reply Comment Section */}
-                  <div className="p-5 border border-zinc-200 rounded-2xl bg-white shadow-sm space-y-4">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <h4 className="text-sm font-semibold text-zinc-900">Reply to comment publicly?</h4>
-                        <p className="text-xs text-zinc-500 mt-1">
-                          Automatically reply in the comment section.
-                        </p>
-                      </div>
-                      <button
-                        onClick={() =>
-                          setFormData({
-                            ...formData,
-                            replyPublicly: !formData.replyPublicly,
-                          })
-                        }
-                        className={`w-12 h-6 rounded-full transition-colors relative shadow-inner ${formData.replyPublicly ? "bg-zinc-900" : "bg-zinc-200"}`}
-                      >
-                        <div
-                          className={`w-5 h-5 bg-white rounded-full absolute top-0.5 shadow-sm transition-transform ${formData.replyPublicly ? "translate-x-6" : "translate-x-0.5"}`}
+                              {isSelected && !isBusyRule && (
+                                <span className="absolute top-2 right-2 z-10 size-5 rounded-full bg-[#0066cc] text-white flex items-center justify-center shadow-sm">
+                                  <Check className="size-3" />
+                                </span>
+                              )}
+
+                              {media.url ? (
+                                <img
+                                  src={media.url}
+                                  alt={media.caption || `Instagram ${kind}`}
+                                  className={`w-full h-full object-cover transition-transform duration-300 ${
+                                    isBusyRule
+                                      ? "opacity-40 grayscale"
+                                      : "group-hover:scale-[1.04]"
+                                  }`}
+                                />
+                              ) : (
+                                <div className="w-full h-full flex items-center justify-center text-[#86868b]">
+                                  {isReel ? (
+                                    <Film className="size-6 opacity-50" />
+                                  ) : (
+                                    <ImageIcon className="size-6 opacity-50" />
+                                  )}
+                                </div>
+                              )}
+
+                              {isBusyRule && (
+                                <div className="absolute inset-0 flex items-center justify-center bg-black/35 backdrop-blur-[1px] z-20 p-2">
+                                  <span className="bg-black/85 text-white text-[10px] font-semibold px-2.5 py-1 rounded-full">
+                                    Active Rule
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+
+                            {/* Clean Apple Caption & Metrics Strip */}
+                            <div className="p-2.5 border-t border-[#e5e5ea] bg-white space-y-1 flex-1 flex flex-col justify-between">
+                              <p className="text-[12px] font-medium text-[#1d1d1f] truncate">
+                                {media.caption?.trim() || "No caption"}
+                              </p>
+                              <div className="flex items-center justify-between text-[11px] text-[#6e6e73] tabular-nums">
+                                <div className="flex items-center gap-2">
+                                  <span className="inline-flex items-center gap-0.5">
+                                    <Heart className="size-3 text-[#86868b]" />
+                                    {media.likeCount ?? 0}
+                                  </span>
+                                  <span className="inline-flex items-center gap-0.5">
+                                    <MessageCircle className="size-3 text-[#86868b]" />
+                                    {media.commentsCount ?? 0}
+                                  </span>
+                                </div>
+                                {!isBusyRule && (
+                                  <span className="text-[10px] font-medium text-[#0066cc] opacity-0 group-hover:opacity-100 transition-opacity">
+                                    Select ›
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <p className="text-[12px] text-[#6e6e73] px-1 mt-2.5 leading-relaxed">
+                    Tap any available Post or Reel to configure trigger keywords and DMs. Cards marked Active already have a running automation.
+                  </p>
+                </section>
+              </div>
+            );
+          })()}
+
+          {/* SCREEN 1: Triggers & Public Comment Reply */}
+          {modalStep === 1 && (
+            <div className="space-y-5">
+              {/* Selected Post Summary Card */}
+              {selectedMediaData && (
+                <section>
+                  <h4 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[#6e6e73] px-1 mb-2">
+                    Selected Content
+                  </h4>
+                  <div className="bg-white rounded-2xl border border-[#e5e5ea] p-3.5 flex gap-3.5">
+                    <div className="w-20 h-20 shrink-0 rounded-xl overflow-hidden bg-[#f5f5f7] border border-[#e5e5ea] relative">
+                      <span className="absolute top-1 left-1 z-10 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-black/75 backdrop-blur-md text-white text-[9px] font-semibold">
+                        {selectedMediaKind === "Reel" ? (
+                          <Film className="size-2.5" />
+                        ) : selectedMediaKind === "Universal" ? (
+                          <Globe className="size-2.5" />
+                        ) : (
+                          <ImageIcon className="size-2.5" />
+                        )}
+                        <span>{selectedMediaKind === "Universal" ? "All" : selectedMediaKind}</span>
+                      </span>
+                      {selectedMediaData.url ? (
+                        <img
+                          src={selectedMediaData.url}
+                          alt="Selected Instagram content"
+                          className="w-full h-full object-cover"
                         />
-                      </button>
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center">
+                          {isUniversalSelected ? (
+                            <Globe className="size-6 text-[#0066cc]" />
+                          ) : (
+                            <ImageIcon className="size-5 text-[#86868b]" />
+                          )}
+                        </div>
+                      )}
                     </div>
 
-                    {formData.replyPublicly && (
-                      <div className="animate-in fade-in slide-in-from-top-2 pt-3 border-t border-zinc-100">
-                        <div className="flex items-center justify-between mb-2">
-                          <label className="text-sm font-semibold text-zinc-900 block">
-                            What to reply
-                          </label>
-                          <span className="text-[10px] font-bold text-zinc-500 bg-zinc-100 px-2 py-0.5 rounded-full">
-                            {formData.commentReplies.length}/5
+                    <div className="flex-1 min-w-0 flex flex-col justify-between">
+                      <div>
+                        <p
+                          className="text-[13px] font-medium text-[#1d1d1f] line-clamp-2 leading-snug"
+                          title={selectedMediaData.caption}
+                        >
+                          {selectedMediaData.caption ||
+                            (isUniversalSelected
+                              ? "Universal Rule — applies to any post without a specific rule"
+                              : "No caption on this post")}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-2">
+                        <div className="flex items-center gap-3 text-[12px] font-medium text-[#6e6e73] tabular-nums">
+                          <span className="inline-flex items-center gap-1">
+                            <Heart className="size-3.5 text-[#86868b]" />
+                            {selectedMediaData.likeCount ?? 0}
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <MessageCircle className="size-3.5 text-[#86868b]" />
+                            {selectedMediaData.commentsCount ?? 0}
                           </span>
                         </div>
-                        <p className="text-xs text-zinc-500 mb-4">
-                          Add multiple replies! We'll cycle through them randomly so Instagram doesn't flag you for spam.
+
+                        {selectedMediaPermalink ? (
+                          <a
+                            href={selectedMediaPermalink}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 rounded-full bg-[#0066cc]/10 hover:bg-[#0066cc]/15 text-[#0066cc] text-[12px] font-medium px-3 py-1 transition-colors shrink-0"
+                          >
+                            <span>View on IG</span>
+                            <ExternalLink className="size-3" />
+                          </a>
+                        ) : (
+                          <span className="text-[11px] font-medium text-[#86868b]">
+                            {isUniversalSelected ? "All IG Posts" : "IG Link N/A"}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </section>
+              )}
+
+              {/* Trigger Rules Section */}
+              <section>
+                <h4 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[#6e6e73] px-1 mb-2">
+                  Comment Trigger
+                </h4>
+
+                <div className="bg-white rounded-2xl border border-[#e5e5ea] divide-y divide-[#e5e5ea] overflow-hidden">
+                  {/* Reply to ANY comment row */}
+                  <div className="p-4 flex items-center justify-between gap-4">
+                    <div className="min-w-0">
+                      <p className="text-[14px] font-medium text-[#1d1d1f] flex items-center gap-1.5">
+                        <Zap className="size-4 text-[#0066cc] shrink-0" />
+                        <span>Reply to ANY comment</span>
+                      </p>
+                      <p className="text-[12px] text-[#6e6e73] mt-0.5 leading-relaxed">
+                        Send the DM automatically on every comment without waiting for specific words.
+                      </p>
+                    </div>
+                    <IosSwitch
+                      checked={Boolean(formData.isTriggerless)}
+                      ariaLabel="Reply to any comment"
+                      onToggle={() =>
+                        setFormData({
+                          ...formData,
+                          isTriggerless: !formData.isTriggerless,
+                        })
+                      }
+                    />
+                  </div>
+
+                  {/* Trigger Keywords input row */}
+                  {!formData.isTriggerless && (
+                    <div className="p-4 space-y-3">
+                      <div>
+                        <label className="text-[13px] font-medium text-[#1d1d1f] block">
+                          Trigger Keywords
+                        </label>
+                        <p className="text-[12px] text-[#6e6e73] mt-0.5 leading-relaxed">
+                          Add words or emojis viewers should comment. Matching works anywhere inside their comment text.
                         </p>
-                        
-                        <div className="space-y-3" ref={repliesContainerRef}>
-                          {formData.commentReplies.map((reply, idx) => (
-                            <div key={idx} className="gsap-reply-item relative group">
-                              <textarea
-                                className={uniformTextAreaClass}
-                                value={reply}
-                                onChange={(e) => {
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5">
+                        <span
+                          title="Built-in default trigger — always active regardless of your selected keywords"
+                          className="bg-[#1d1d1f] text-white px-2.5 py-1 rounded-full text-[12px] inline-flex items-center gap-1 font-medium"
+                        >
+                          <span>🙌</span>
+                          <span className="text-[10px] text-white/70">Default</span>
+                        </span>
+                        {formData.triggerKeywords.map((kw) => (
+                          <span
+                            key={kw}
+                            className="bg-[#0066cc]/10 text-[#0066cc] border border-[#0066cc]/20 px-2.5 py-1 rounded-full text-[12px] inline-flex items-center gap-1.5 font-medium"
+                          >
+                            <span>{kw}</span>
+                            <button
+                              type="button"
+                              onClick={() => removeKeyword(kw)}
+                              aria-label={`Remove ${kw}`}
+                              className="hover:text-[#1d1d1f] cursor-pointer"
+                            >
+                              <X className="size-3" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+
+                      <div className="flex gap-2">
+                        <Input
+                          value={formData.keywordInput}
+                          onChange={(e) =>
+                            setFormData({
+                              ...formData,
+                              keywordInput: e.target.value,
+                            })
+                          }
+                          onKeyDown={handleAddKeyword}
+                          placeholder="Type keyword or emoji (e.g. Link, 🎁)"
+                          className={`${appleInputCls} flex-1`}
+                        />
+                        <Button
+                          type="button"
+                          onClick={commitKeywordInput}
+                          disabled={!formData.keywordInput.trim()}
+                          className="h-10 rounded-xl bg-[#0066cc] hover:bg-[#0077ed] text-white px-4 text-[13px] font-medium shadow-none shrink-0 cursor-pointer disabled:opacity-45"
+                        >
+                          Add
+                        </Button>
+                      </div>
+
+                      {formData.triggerKeywords.length === 0 && (
+                        <p className="text-[12px] font-medium text-amber-600">
+                          Add at least one trigger keyword above, or turn on &ldquo;Reply to ANY comment&rdquo;.
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Retroactive backfill toggle */}
+                  {!isUniversalSelected && (
+                    <div className="p-4 flex items-center justify-between gap-4">
+                      <div className="min-w-0">
+                        <p className="text-[14px] font-medium text-[#1d1d1f] flex items-center gap-1.5">
+                          <History className="size-4 text-[#0066cc] shrink-0" />
+                          <span>Include previous commenters</span>
+                        </p>
+                        <p className="text-[12px] text-[#6e6e73] mt-0.5 leading-relaxed">
+                          Gradually DM people who commented over the last 7 days before turning this rule on (1 DM per person).
+                        </p>
+                      </div>
+                      <IosSwitch
+                        checked={Boolean(formData.backfillExistingComments)}
+                        ariaLabel="Include previous commenters from last 7 days"
+                        onToggle={() =>
+                          setFormData({
+                            ...formData,
+                            backfillExistingComments: !formData.backfillExistingComments,
+                          })
+                        }
+                      />
+                    </div>
+                  )}
+                </div>
+              </section>
+
+              {/* Public Comment Reply Section */}
+              <section>
+                <h4 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[#6e6e73] px-1 mb-2">
+                  Public Comment Reply
+                </h4>
+                <div className="bg-white rounded-2xl border border-[#e5e5ea] divide-y divide-[#e5e5ea] overflow-hidden">
+                  <div className="p-4 flex items-center justify-between gap-4">
+                    <div className="min-w-0">
+                      <p className="text-[14px] font-medium text-[#1d1d1f]">
+                        Reply publicly on the post
+                      </p>
+                      <p className="text-[12px] text-[#6e6e73] mt-0.5 leading-relaxed">
+                        Posts a visible reply beneath their comment to boost engagement and notify them to check DMs.
+                      </p>
+                    </div>
+                    <IosSwitch
+                      checked={Boolean(formData.replyPublicly)}
+                      ariaLabel="Reply publicly to comments"
+                      onToggle={() =>
+                        setFormData({
+                          ...formData,
+                          replyPublicly: !formData.replyPublicly,
+                        })
+                      }
+                    />
+                  </div>
+
+                  {formData.replyPublicly && (
+                    <div className="p-4 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <label className="text-[13px] font-medium text-[#1d1d1f]">
+                          Comment Reply Variations
+                        </label>
+                        <span className="text-[11px] font-medium text-[#6e6e73] tabular-nums">
+                          {formData.commentReplies.length}/5
+                        </span>
+                      </div>
+
+                      <div className="space-y-2.5" ref={repliesContainerRef}>
+                        {formData.commentReplies.map((reply, idx) => (
+                          <div key={idx} className="gsap-reply-item relative">
+                            <textarea
+                              className={`${appleTextAreaCls} min-h-[68px] ${
+                                formData.commentReplies.length > 1 ? "pr-20" : "pr-11"
+                              }`}
+                              value={reply}
+                              onChange={(e) => {
+                                const newReplies = [...formData.commentReplies];
+                                newReplies[idx] = e.target.value;
+                                setFormData({
+                                  ...formData,
+                                  commentReplies: newReplies,
+                                });
+                              }}
+                              placeholder={`Reply variation ${idx + 1}...`}
+                            />
+                            <div className="absolute top-2.5 right-2.5 flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const nextTemplate = pickNextCommentTemplate(
+                                    reply,
+                                    formData.commentReplies
+                                  );
                                   const newReplies = [...formData.commentReplies];
-                                  newReplies[idx] = e.target.value;
-                                  setFormData({ ...formData, commentReplies: newReplies });
+                                  newReplies[idx] = nextTemplate;
+                                  setFormData({
+                                    ...formData,
+                                    commentReplies: newReplies,
+                                  });
                                 }}
-                                placeholder="Type your reply here..."
-                              />
+                                title="Switch to another reply template"
+                                aria-label={`Replace reply ${idx + 1} with another template`}
+                                className="size-7 rounded-lg bg-[#f5f5f7] hover:bg-[#0066cc]/12 text-[#0066cc] flex items-center justify-center transition-colors cursor-pointer"
+                              >
+                                <RefreshCw className="size-3.5" />
+                              </button>
                               {formData.commentReplies.length > 1 && (
                                 <button
+                                  type="button"
                                   onClick={() => {
                                     setFormData({
                                       ...formData,
-                                      commentReplies: formData.commentReplies.filter((_, i) => i !== idx)
+                                      commentReplies:
+                                        formData.commentReplies.filter(
+                                          (_, i) => i !== idx
+                                        ),
                                     });
                                   }}
-                                  className="absolute top-2 right-2 p-1.5 bg-white border border-zinc-200 rounded-md text-zinc-400 hover:text-red-500 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-all shadow-sm"
+                                  aria-label={`Delete reply ${idx + 1}`}
+                                  className="size-7 rounded-lg bg-[#f5f5f7] hover:bg-red-50 text-[#6e6e73] hover:text-red-600 flex items-center justify-center transition-colors cursor-pointer"
                                 >
                                   <Trash2 className="size-3.5" />
                                 </button>
                               )}
                             </div>
-                          ))}
-                        </div>
-                        
-                        {formData.commentReplies.length < 5 && (
-                          <Button
-                            variant="outline"
-                            className="w-full border-dashed border-2 border-zinc-200 text-zinc-700 font-medium mt-3 h-11 text-sm rounded-xl hover:bg-zinc-50 hover:border-zinc-300 transition-all"
-                            onClick={() => {
-                              setFormData({
-                                ...formData,
-                                commentReplies: [...formData.commentReplies, ""]
-                              });
-                            }}
-                          >
-                            <Plus className="mr-2 size-4" /> Add Another Variation
-                          </Button>
-                        )}
+                          </div>
+                        ))}
                       </div>
-                    )}
-                  </div>
-                </div>
-              )}
 
-              
-              {/* SCREEN 2: Initial Message & Follow Gate */}
-              {modalStep === 2 && (
-                <div className="space-y-5">
-                  <div className="p-5 border border-zinc-200 rounded-2xl bg-white shadow-sm space-y-5 animate-in fade-in duration-200">
-                    <div>
-                      <label className="text-sm font-semibold text-zinc-900 mb-3 block">
-                        Opening DM Text
-                      </label>
-                      <textarea
-                        className={uniformTextAreaClass}
-                        value={formData.openingMessage.text}
-                        onChange={(e) =>
-                          setFormData({
-                            ...formData,
-                            openingMessage: {
-                              ...formData.openingMessage,
-                              text: e.target.value,
-                            },
-                          })
-                        }
-                        placeholder="Hey there! Ready to get started?"
-                      />
+                      {formData.commentReplies.length < 5 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextPrefilled = pickNextCommentTemplate(
+                              formData.commentReplies[
+                                formData.commentReplies.length - 1
+                              ] || COMMENT_REPLY_TEMPLATES[0],
+                              formData.commentReplies
+                            );
+                            setFormData({
+                              ...formData,
+                              commentReplies: [
+                                ...formData.commentReplies,
+                                nextPrefilled,
+                              ],
+                            });
+                          }}
+                          className="w-full h-10 rounded-xl bg-[#f5f5f7] hover:bg-[#e5e5ea] text-[13px] font-medium text-[#0066cc] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          <Plus className="size-4" />
+                          <span>Add Another Variation</span>
+                        </button>
+                      )}
                     </div>
+                  )}
+                </div>
+                <p className="text-[12px] text-[#6e6e73] px-1 mt-2 leading-relaxed">
+                  Adding up to 5 variations lets us rotate replies randomly so Instagram doesn&rsquo;t flag repetitive comments as spam.
+                </p>
+              </section>
+            </div>
+          )}
 
-                    <div className="space-y-2 pt-2 border-t border-zinc-100">
-                      <label className="text-[10px] font-bold block text-zinc-400 uppercase tracking-widest mt-3">
-                        Quick Reply Button
-                      </label>
+          {/* SCREEN 2: Opening DM & Follow Gate */}
+          {modalStep === 2 && (
+            <div className="space-y-5">
+              {/* Opening DM Group */}
+              <section>
+                <h4 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[#6e6e73] px-1 mb-2">
+                  Opening Direct Message
+                </h4>
+                <div className="bg-white rounded-2xl border border-[#e5e5ea] divide-y divide-[#e5e5ea] overflow-hidden">
+                  <div className="p-4 space-y-1.5">
+                    <label className="text-[13px] font-medium text-[#1d1d1f] block">
+                      First DM Text
+                    </label>
+                    <textarea
+                      className={appleTextAreaCls}
+                      value={formData.openingMessage.text}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          openingMessage: {
+                            ...formData.openingMessage,
+                            text: e.target.value,
+                          },
+                        })
+                      }
+                      placeholder="Hey! Here is the link you asked for..."
+                    />
+                    <p className="text-[12px] text-[#6e6e73] leading-relaxed">
+                      Sent immediately when someone comments a matching keyword on your post or reel.
+                    </p>
+                  </div>
+
+                  <div className="p-4 space-y-1.5">
+                    <label className="text-[13px] font-medium text-[#1d1d1f] block">
+                      Quick Reply Button Label
+                    </label>
+                    <div className="relative flex items-center">
                       <Input
-                        className={uniformButtonInputClass}
+                        className={appleButtonInputCls}
                         value={formData.openingMessage.button.text}
                         onChange={(e) =>
                           setFormData({
@@ -583,43 +1010,53 @@ export function CreationModal({
                             },
                           })
                         }
-                        placeholder="Button Text"
+                        placeholder="Get Access"
                       />
+                      <Pencil className="size-3.5 text-[#0066cc]/80 absolute right-3 pointer-events-none" />
                     </div>
+                    <p className="text-[12px] text-[#6e6e73] leading-relaxed">
+                      Viewers tap this button inside Instagram DMs to confirm they want your link or next step.
+                    </p>
                   </div>
+                </div>
+              </section>
 
-                  {/* Require Follow up to Step 2 as requested */}
-                  <div className="flex items-center justify-between bg-white p-5 rounded-2xl border border-zinc-200 shadow-sm mt-4">
-                    <div>
-                      <h4 className="text-sm font-semibold text-zinc-900">Require Follow?</h4>
-                      <p className="text-xs text-zinc-500 mt-1">
-                        User must follow you to get the final link.
+              {/* Follow Gate Group */}
+              <section>
+                <h4 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[#6e6e73] px-1 mb-2">
+                  Follower Gate
+                </h4>
+                <div className="bg-white rounded-2xl border border-[#e5e5ea] divide-y divide-[#e5e5ea] overflow-hidden">
+                  <div className="p-4 flex items-center justify-between gap-4">
+                    <div className="min-w-0">
+                      <p className="text-[14px] font-medium text-[#1d1d1f] flex items-center gap-1.5">
+                        <UserPlus className="size-4 text-[#0066cc] shrink-0" />
+                        <span>Require Follow Before Sending Link</span>
+                      </p>
+                      <p className="text-[12px] text-[#6e6e73] mt-0.5 leading-relaxed">
+                        Ask non-followers to follow your Instagram account before unlocking your final link.
                       </p>
                     </div>
-                    <button
-                      onClick={() =>
+                    <IosSwitch
+                      checked={Boolean(formData.requireFollow)}
+                      ariaLabel="Require follow before sending final link"
+                      onToggle={() =>
                         setFormData({
                           ...formData,
                           requireFollow: !formData.requireFollow,
                         })
                       }
-                      className={`w-12 h-6 rounded-full transition-colors relative shadow-inner ${formData.requireFollow ? "bg-zinc-900" : "bg-zinc-200"}`}
-                    >
-                      <div
-                        className={`w-5 h-5 bg-white rounded-full absolute top-0.5 shadow-sm transition-transform ${formData.requireFollow ? "translate-x-6" : "translate-x-0.5"}`}
-                      />
-                    </button>
+                    />
                   </div>
 
-                  {/* Ask Follow Form (Appears immediately if Yes) */}
                   {formData.requireFollow && (
-                    <div className="p-5 border border-zinc-200 bg-white rounded-2xl space-y-5 animate-in slide-in-from-top-2 fade-in duration-200 shadow-sm">
-                      <div>
-                        <label className="text-sm font-semibold mb-3 flex items-center text-zinc-900">
+                    <>
+                      <div className="p-4 space-y-1.5">
+                        <label className="text-[13px] font-medium text-[#1d1d1f] block">
                           Follow Request Message
                         </label>
                         <textarea
-                          className={uniformTextAreaClass}
+                          className={appleTextAreaCls}
                           value={formData.askFollowMessage.text}
                           onChange={(e) =>
                             setFormData({
@@ -630,443 +1067,689 @@ export function CreationModal({
                               },
                             })
                           }
+                          placeholder="Before I send the link, please follow our page!"
                         />
+                        <p className="text-[12px] text-[#6e6e73] leading-relaxed">
+                          Shown only if the commenter isn&rsquo;t already following your account.
+                        </p>
                       </div>
 
-                      <div className="space-y-3 pt-3 border-t border-zinc-100">
-                        <Input
-                          value={
-                            formData.askFollowMessage.buttons[0]?.text || ""
-                          }
-                          onChange={(e) => {
-                            const newBtns = [
-                              ...formData.askFollowMessage.buttons,
-                            ];
-                            if (!newBtns[0])
-                              newBtns[0] = { text: "", url: "" };
-                            newBtns[0].text = e.target.value;
-                            setFormData({
-                              ...formData,
-                              askFollowMessage: {
-                                ...formData.askFollowMessage,
-                                buttons: newBtns,
-                              },
-                            });
-                          }}
-                          className={uniformButtonInputClass}
-                          placeholder="Button 1 (e.g. I Followed!)"
-                        />
-                        <div className="relative">
-                          <div
-                            className={`${uniformButtonInputClass} flex items-center justify-center bg-zinc-50 border-dashed text-zinc-400 select-none cursor-not-allowed hover:bg-zinc-50`}
-                          >
-                            <Lock className="size-3 mr-2" /> Visit Profile
-                            (Auto-Linked)
+                      <div className="p-4 space-y-3">
+                        <div className="space-y-1.5">
+                          <label className="text-[13px] font-medium text-[#1d1d1f] block">
+                            Confirmation Button
+                          </label>
+                          <div className="relative flex items-center">
+                            <Input
+                              value={formData.askFollowMessage.buttons[0]?.text || ""}
+                              onChange={(e) => {
+                                const newBtns = [...formData.askFollowMessage.buttons];
+                                if (!newBtns[0]) newBtns[0] = { text: "", url: "" };
+                                newBtns[0].text = e.target.value;
+                                setFormData({
+                                  ...formData,
+                                  askFollowMessage: {
+                                    ...formData.askFollowMessage,
+                                    buttons: newBtns,
+                                  },
+                                });
+                              }}
+                              className={appleButtonInputCls}
+                              placeholder="I Followed!"
+                            />
+                            <Pencil className="size-3.5 text-[#0066cc]/80 absolute right-3 pointer-events-none" />
+                          </div>
+                        </div>
+
+                        <div className="h-10 px-3.5 rounded-xl border border-[#e5e5ea] bg-[#f5f5f7] flex items-center justify-center gap-1.5 text-[13px] font-medium text-[#6e6e73] select-none cursor-not-allowed">
+                          <Lock className="size-3.5" />
+                          <span>Visit Profile (Auto-Linked)</span>
+                        </div>
+                        <p className="text-[12px] text-[#6e6e73] leading-relaxed">
+                          The &ldquo;Visit Profile&rdquo; button automatically opens your Instagram page so users can follow in one tap and return to tap &ldquo;I Followed!&rdquo;.
+                        </p>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </section>
+            </div>
+          )}
+
+          {/* SCREEN 3: Final Delivery & Links / Carousel */}
+          {modalStep === 3 && (
+            <div className="space-y-5">
+              {/* Template Type Selector with Visual Skeleton Wireframes */}
+              <section>
+                <div className="flex items-center justify-between px-1 mb-2">
+                  <h4 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[#6e6e73]">
+                    Delivery Format
+                  </h4>
+                  <span className="text-[11px] text-[#86868b]">Choose DM layout</span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  {/* Option 1: Text + Link Buttons */}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFormData({
+                        ...formData,
+                        templateType: "TEXT_BUTTON",
+                      })
+                    }
+                    className={`p-3 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-2.5 ${
+                      formData.templateType === "TEXT_BUTTON"
+                        ? "bg-white border-[#0066cc] ring-2 ring-[#0066cc]/20"
+                        : "bg-white border-[#e5e5ea] hover:border-[#d2d2d7]"
+                    }`}
+                  >
+                    {/* Visual Skeleton Wireframe: Text Bubble + Stacked Buttons */}
+                    <div className="w-full h-[96px] rounded-xl bg-[#f5f5f7] border border-[#e5e5ea] p-2 flex flex-col justify-center">
+                      <div className="bg-white rounded-xl rounded-tl-sm border border-[#e5e5ea] p-2 space-y-1.5 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+                        <div className="space-y-1">
+                          <div className="h-1.5 w-[88%] rounded-full bg-[#c7c7cc]" />
+                          <div className="h-1.5 w-[64%] rounded-full bg-[#e5e5ea]" />
+                        </div>
+                        <div className="pt-1 border-t border-[#e5e5ea] space-y-1">
+                          <div className="h-4 rounded-md bg-[#0066cc]/12 flex items-center justify-center gap-1 px-1.5">
+                            <span className="h-1.5 w-10 rounded-full bg-[#0066cc]/70" />
+                            <ExternalLink className="size-2 text-[#0066cc]" />
+                          </div>
+                          <div className="h-4 rounded-md bg-[#0066cc]/8 flex items-center justify-center gap-1 px-1.5">
+                            <span className="h-1.5 w-8 rounded-full bg-[#0066cc]/45" />
+                            <ExternalLink className="size-2 text-[#0066cc]/70" />
                           </div>
                         </div>
                       </div>
                     </div>
-                  )}
-                </div>
-              )}
 
-              {/* SCREEN 3: Final Goal / Link */}
-              {modalStep === 3 && (
-                <div className="space-y-5">
-                  
-                  {/* Template Type Selector */}
-                  <div className="space-y-3">
-                    <label className="text-sm font-semibold text-zinc-900 block">
-                      Final Delivery Template
-                    </label>
-                    <div className="grid grid-cols-2 gap-3">
-                      <button
-                        onClick={() =>
-                          setFormData({
-                            ...formData,
-                            templateType: "TEXT_BUTTON",
-                          })
-                        }
-                        className={`p-4 border-2 rounded-2xl text-left transition-all ${
-                          formData.templateType === "TEXT_BUTTON"
-                            ? "border-zinc-900 bg-zinc-50 shadow-md"
-                            : "border-zinc-200 bg-white hover:border-zinc-300"
-                        }`}
-                      >
-                        <Type className="size-5 mb-2 text-zinc-700" />
-                        <p className="text-sm font-semibold text-zinc-900">
-                          Text + Link Buttons
-                        </p>
-                        <p className="text-[10px] text-zinc-500 mt-1">
-                          Simple text with up to 3 links
-                        </p>
-                      </button>
-                      <button
-                        onClick={() =>
-                          setFormData({
-                            ...formData,
-                            templateType: "BANNER_BUTTON",
-                          })
-                        }
-                        className={`p-4 border-2 rounded-2xl text-left transition-all ${
-                          formData.templateType === "BANNER_BUTTON"
-                            ? "border-zinc-900 bg-zinc-50 shadow-md"
-                            : "border-zinc-200 bg-white hover:border-zinc-300"
-                        }`}
-                      >
-                        <ImageIcon className="size-5 mb-2 text-zinc-700" />
-                        <p className="text-sm font-semibold text-zinc-900">
-                          Card Carousel
-                        </p>
-                        <p className="text-[10px] text-zinc-500 mt-1">
-                          Image cards with buttons
-                        </p>
-                      </button>
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="text-[13px] sm:text-[14px] font-semibold text-[#1d1d1f] leading-tight">
+                          Text + Links
+                        </span>
+                        <span
+                          className={`size-4.5 rounded-full flex items-center justify-center shrink-0 border transition-colors ${
+                            formData.templateType === "TEXT_BUTTON"
+                              ? "bg-[#0066cc] border-[#0066cc] text-white"
+                              : "border-[#d2d2d7] bg-white"
+                          }`}
+                        >
+                          {formData.templateType === "TEXT_BUTTON" && (
+                            <Check className="size-2.5" />
+                          )}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#6e6e73] leading-snug">
+                        One message bubble with up to 3 stacked URL buttons.
+                      </p>
+                      <span className="inline-block text-[10px] font-medium text-[#0066cc]">
+                        Best for direct links
+                      </span>
                     </div>
-                  </div>
+                  </button>
 
-                  {/* CONDITIONAL FINAL MESSAGE TEXT: ONLY SHOWS FOR TEXT_BUTTON */}
-                  {formData.templateType === "TEXT_BUTTON" && (
-                    <div className="p-5 border border-zinc-200 rounded-2xl bg-white shadow-sm space-y-5 animate-in fade-in duration-200">
-                      <div>
-                        <label className="text-sm font-semibold text-zinc-900 mb-3 block">
-                          Final Message Text
-                        </label>
-                        <p className="text-xs text-zinc-500 mb-3">Which type of response do you want for your audience?</p>
-                        <textarea
-                          className={uniformTextAreaClass}
-                          value={formData.finalGoalMessage.text}
-                          onChange={(e) =>
-                            setFormData({
-                              ...formData,
-                              finalGoalMessage: {
-                                ...formData.finalGoalMessage,
-                                text: e.target.value,
-                              },
-                            })
-                          }
-                          placeholder="Here is your requested content!"
-                        />
+                  {/* Option 2: Card Carousel */}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFormData({
+                        ...formData,
+                        templateType: "BANNER_BUTTON",
+                      })
+                    }
+                    className={`p-3 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-2.5 ${
+                      formData.templateType === "BANNER_BUTTON"
+                        ? "bg-white border-[#0066cc] ring-2 ring-[#0066cc]/20"
+                        : "bg-white border-[#e5e5ea] hover:border-[#d2d2d7]"
+                    }`}
+                  >
+                    {/* Visual Skeleton Wireframe: Swipeable Image Cards */}
+                    <div className="w-full h-[96px] rounded-xl bg-[#f5f5f7] border border-[#e5e5ea] p-2 flex items-center gap-1.5 overflow-hidden">
+                      {/* Primary visible card */}
+                      <div className="w-[72%] h-full bg-white rounded-xl border border-[#e5e5ea] overflow-hidden shrink-0 flex flex-col shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+                        <div className="h-8 bg-gradient-to-br from-[#0066cc]/20 to-[#0066cc]/5 border-b border-[#e5e5ea] flex items-center justify-center">
+                          <ImageIcon className="size-3.5 text-[#0066cc]/65" />
+                        </div>
+                        <div className="p-1.5 space-y-1 flex-1">
+                          <div className="h-1.5 w-[80%] rounded-full bg-[#c7c7cc]" />
+                          <div className="h-1.5 w-[55%] rounded-full bg-[#e5e5ea]" />
+                        </div>
+                        <div className="h-4.5 border-t border-[#e5e5ea] flex items-center justify-center">
+                          <span className="h-1.5 w-9 rounded-full bg-[#0066cc]/70" />
+                        </div>
                       </div>
 
-                      <div className="space-y-3 pt-2 border-t border-zinc-100">
-                        <div className="flex items-center justify-between mb-2 mt-2">
-                          <label className="text-[10px] font-bold block text-zinc-400 uppercase tracking-widest">
-                            Attached Links
-                          </label>
-                          <span className="text-[10px] font-bold text-zinc-500 bg-zinc-100 px-2 py-0.5 rounded-full">
-                            {formData.finalGoalMessage.buttons.length}/3
-                          </span>
+                      {/* Peeking second card showing horizontal swipe */}
+                      <div className="w-[42%] h-full bg-white/80 rounded-xl border border-[#e5e5ea] overflow-hidden shrink-0 flex flex-col opacity-75">
+                        <div className="h-8 bg-[#e5e5ea]/70 border-b border-[#e5e5ea]" />
+                        <div className="p-1.5 space-y-1 flex-1">
+                          <div className="h-1.5 w-3/4 rounded-full bg-[#d2d2d7]" />
+                          <div className="h-1.5 w-1/2 rounded-full bg-[#e5e5ea]" />
                         </div>
+                        <div className="h-4.5 border-t border-[#e5e5ea] flex items-center justify-center">
+                          <span className="h-1.5 w-5 rounded-full bg-[#0066cc]/45" />
+                        </div>
+                      </div>
+                    </div>
 
-                        {formData.finalGoalMessage.buttons.map((btn, idx) => (
-                          <div
-                            key={idx}
-                            className="relative p-4 border border-zinc-200 bg-zinc-50/50 rounded-xl space-y-3"
-                          >
-                            <div className="flex items-center justify-between pb-1">
-                              <span className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest">
-                                Button {idx + 1}
-                              </span>
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="text-[13px] sm:text-[14px] font-semibold text-[#1d1d1f] leading-tight">
+                          Card Carousel
+                        </span>
+                        <span
+                          className={`size-4.5 rounded-full flex items-center justify-center shrink-0 border transition-colors ${
+                            formData.templateType === "BANNER_BUTTON"
+                              ? "bg-[#0066cc] border-[#0066cc] text-white"
+                              : "border-[#d2d2d7] bg-white"
+                          }`}
+                        >
+                          {formData.templateType === "BANNER_BUTTON" && (
+                            <Check className="size-2.5" />
+                          )}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#6e6e73] leading-snug">
+                        Swipeable photo cards with titles and action buttons.
+                      </p>
+                      <span className="inline-block text-[10px] font-medium text-[#0066cc]">
+                        Best for offers &amp; products
+                      </span>
+                    </div>
+                  </button>
+                </div>
+
+                <p className="text-[12px] text-[#6e6e73] px-1 mt-2 leading-relaxed">
+                  Pick how your final DM renders in Instagram chat — use Text + Links for simple URLs, or Card Carousel to showcase multiple visual cards.
+                </p>
+              </section>
+
+              {/* TEXT_BUTTON Builder */}
+              {formData.templateType === "TEXT_BUTTON" && (
+                <section>
+                  <div className="flex items-center justify-between px-1 mb-2">
+                    <h4 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[#6e6e73]">
+                      Final Message &amp; Links
+                    </h4>
+                    <span className="text-[11px] font-medium text-[#6e6e73] tabular-nums">
+                      {formData.finalGoalMessage.buttons.length}/3 links
+                    </span>
+                  </div>
+
+                  <div className="bg-white rounded-2xl border border-[#e5e5ea] divide-y divide-[#e5e5ea] overflow-hidden">
+                    <div className="p-4 space-y-1.5">
+                      <label className="text-[13px] font-medium text-[#1d1d1f] block">
+                        Delivery Message
+                      </label>
+                      <textarea
+                        className={appleTextAreaCls}
+                        value={formData.finalGoalMessage.text}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            finalGoalMessage: {
+                              ...formData.finalGoalMessage,
+                              text: e.target.value,
+                            },
+                          })
+                        }
+                        placeholder="Here is your exclusive link!"
+                      />
+                      <p className="text-[12px] text-[#6e6e73] leading-relaxed">
+                        Delivered right after the user clicks your Quick Reply (or completes the Follow check).
+                      </p>
+                    </div>
+
+                    <div className="p-4 space-y-3">
+                      {formData.finalGoalMessage.buttons.map((btn, idx) => (
+                        <div
+                          key={idx}
+                          className="p-3.5 rounded-xl border border-[#e5e5ea] bg-[#f5f5f7] space-y-2.5"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6e6e73]">
+                              Link Button {idx + 1}
+                            </span>
+                            {formData.finalGoalMessage.buttons.length > 1 && (
                               <button
+                                type="button"
                                 onClick={() => removeFinalButton(idx)}
-                                className="text-zinc-400 hover:text-red-600 p-1 bg-white border border-zinc-200 rounded-md transition-colors"
+                                aria-label={`Remove link ${idx + 1}`}
+                                className="text-[12px] font-medium text-red-600 hover:underline inline-flex items-center gap-1 cursor-pointer"
                               >
                                 <Trash2 className="size-3.5" />
+                                Remove
                               </button>
-                            </div>
+                            )}
+                          </div>
 
+                          <div className="relative flex items-center">
                             <Input
-                              className={uniformButtonInputClass}
-                              placeholder="Label (e.g. Download Now)"
+                              className={appleButtonInputCls}
+                              placeholder="Button Label (e.g. Download Guide)"
                               value={btn.text}
                               onChange={(e) =>
                                 updateFinalButton(idx, "text", e.target.value)
                               }
                             />
-
-                            <Input
-                              className="text-sm bg-white border border-zinc-200 rounded-xl h-11 focus-visible:ring-zinc-300 px-4 text-zinc-900 placeholder:text-zinc-400 shadow-sm"
-                              placeholder="🔗 URL (https://...)"
-                              value={btn.url}
-                              onChange={(e) =>
-                                updateFinalButton(idx, "url", e.target.value)
-                              }
-                            />
+                            <Pencil className="size-3.5 text-[#0066cc]/80 absolute right-3 pointer-events-none" />
                           </div>
-                        ))}
+                          <Input
+                            className={appleInputCls}
+                            placeholder="Destination URL (https://...)"
+                            value={btn.url}
+                            onChange={(e) =>
+                              updateFinalButton(idx, "url", e.target.value)
+                            }
+                          />
+                        </div>
+                      ))}
 
-                        {formData.finalGoalMessage.buttons.length < 3 && (
-                          <Button
-                            variant="outline"
-                            className="w-full border-dashed border-2 border-zinc-200 text-zinc-700 font-medium mt-3 h-11 text-sm rounded-xl hover:bg-zinc-50 hover:border-zinc-300 transition-all"
-                            onClick={addFinalButton}
-                          >
-                            <Plus className="mr-2 size-4" /> Add Another Link
-                          </Button>
-                        )}
-                      </div>
+                      {formData.finalGoalMessage.buttons.length < 3 && (
+                        <button
+                          type="button"
+                          onClick={addFinalButton}
+                          className="w-full h-10 rounded-xl bg-[#f5f5f7] hover:bg-[#e5e5ea] text-[13px] font-medium text-[#0066cc] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          <Plus className="size-4" />
+                          <span>Add Another Link Button</span>
+                        </button>
+                      )}
                     </div>
-                  )}
+                  </div>
+                </section>
+              )}
 
-                  {/* CAROUSEL / BANNER_BUTTON Fields */}
-                  {formData.templateType === "BANNER_BUTTON" && (
-                    <div className="space-y-6 animate-in fade-in duration-200">
-                      {/* Horizontal Scroll Area for Elements */}
-                      <div className="flex gap-4 overflow-x-auto pb-4 custom-scrollbar snap-x snap-mandatory">
-                        {formData.elements.map((elem, eIdx) => (
-                          <div key={elem.id} className="min-w-[320px] max-w-[320px] shrink-0 border border-zinc-200 bg-white rounded-3xl p-5 shadow-sm snap-center">
-                            
-                            {/* Card Header */}
-                            <div className="flex items-center justify-between mb-4">
-                              <span className="text-xs font-bold text-zinc-400 uppercase tracking-widest">Card {eIdx + 1}</span>
-                              {formData.elements.length > 1 && (
-                                <button
-                                  onClick={() => setFormData(prev => ({ ...prev, elements: prev.elements.filter((_, i) => i !== eIdx) }))}
-                                  className="p-1 hover:bg-red-50 text-zinc-400 hover:text-red-500 rounded-full transition-colors"
-                                >
-                                  <Trash2 className="size-4" />
-                                </button>
-                              )}
+              {/* BANNER_BUTTON Carousel Builder */}
+              {formData.templateType === "BANNER_BUTTON" && (
+                <section>
+                  <div className="flex items-center justify-between px-1 mb-2">
+                    <h4 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[#6e6e73]">
+                      Carousel Cards
+                    </h4>
+                    <span className="text-[11px] font-medium text-[#6e6e73] tabular-nums">
+                      {formData.elements.length}/10 cards
+                    </span>
+                  </div>
+
+                  <div className="flex gap-3 overflow-x-auto pb-3 custom-scrollbar snap-x snap-mandatory">
+                    {formData.elements.map((elem, eIdx) => (
+                      <div
+                        key={elem.id}
+                        className="min-w-[290px] max-w-[300px] shrink-0 border border-[#e5e5ea] bg-white rounded-2xl overflow-hidden divide-y divide-[#e5e5ea] snap-center"
+                      >
+                        <div className="px-4 py-2.5 bg-[#fafafa] flex items-center justify-between">
+                          <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6e6e73]">
+                            Card {eIdx + 1}
+                          </span>
+                          {formData.elements.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setFormData((prev) => ({
+                                  ...prev,
+                                  elements: prev.elements.filter(
+                                    (_, i) => i !== eIdx
+                                  ),
+                                }))
+                              }
+                              className="text-[12px] font-medium text-red-600 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Trash2 className="size-3.5" />
+                              Remove
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="p-4 space-y-3">
+                          {elem.imageUrl ? (
+                            <div className="relative rounded-xl overflow-hidden border border-[#e5e5ea]">
+                              <img
+                                src={elem.imageUrl}
+                                alt="Carousel banner"
+                                className="w-full h-32 object-cover"
+                              />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setFormData((prev) => ({
+                                    ...prev,
+                                    elements: prev.elements.map((el, i) =>
+                                      i === eIdx
+                                        ? { ...el, imageUrl: "", imageFile: null }
+                                        : el
+                                    ),
+                                  }))
+                                }
+                                className="absolute top-2 right-2 size-7 bg-black/65 rounded-full text-white hover:bg-black/85 flex items-center justify-center cursor-pointer"
+                              >
+                                <X className="size-3.5" />
+                              </button>
                             </div>
+                          ) : (
+                            <label className="flex flex-col items-center justify-center w-full h-28 border border-dashed border-[#d2d2d7] bg-[#f5f5f7] rounded-xl cursor-pointer hover:border-[#0066cc] transition-colors">
+                              <Upload className="size-5 text-[#0066cc] mb-1.5" />
+                              <span className="text-[13px] font-medium text-[#1d1d1f]">
+                                Upload Card Image
+                              </span>
+                              <span className="text-[11px] text-[#6e6e73]">
+                                PNG, JPG or WebP (max 5MB)
+                              </span>
+                              <input
+                                type="file"
+                                accept="image/png,image/jpeg,image/jpg,image/webp"
+                                className="hidden"
+                                onChange={handleImageSelect(elem.id)}
+                              />
+                            </label>
+                          )}
 
-                            {/* Image Upload */}
-                            <div className="mb-4">
-                              {elem.imageUrl ? (
-                                <div className="relative rounded-xl overflow-hidden border border-zinc-200">
-                                  <img src={elem.imageUrl} alt="Banner" className="w-full h-32 object-cover" />
-                                  <button
-                                    onClick={() => setFormData(prev => ({
-                                      ...prev,
-                                      elements: prev.elements.map((el, i) => i === eIdx ? { ...el, imageUrl: "", imageFile: null } : el)
-                                    }))}
-                                    className="absolute top-2 right-2 p-1.5 bg-black/60 rounded-full text-white hover:bg-black/80 transition-colors"
-                                  >
-                                    <X className="size-3.5" />
-                                  </button>
-                                </div>
-                              ) : (
-                                <label className="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed border-zinc-200 rounded-xl cursor-pointer hover:border-zinc-400 hover:bg-zinc-50 transition-all">
-                                  <Upload className="size-6 text-zinc-300 mb-2" />
-                                  <span className="text-xs text-zinc-500 font-medium">Upload Image</span>
-                                  <input type="file" accept="image/png,image/jpeg,image/jpg,image/webp" className="hidden" onChange={handleImageSelect(elem.id)} />
-                                </label>
-                              )}
-                            </div>
+                          <Input
+                            className={appleInputCls}
+                            value={elem.title}
+                            onChange={(e) => {
+                              if (e.target.value.length <= 80)
+                                setFormData((prev) => ({
+                                  ...prev,
+                                  elements: prev.elements.map((el, i) =>
+                                    i === eIdx
+                                      ? { ...el, title: e.target.value }
+                                      : el
+                                  ),
+                                }));
+                            }}
+                            placeholder="Card Title (max 80 chars)"
+                            maxLength={80}
+                          />
 
-                            {/* Title & Subtitle */}
-                            <div className="space-y-3 mb-5">
-                              <div>
-                                <Input
-                                  /* FIXED VISIBILITY: Added !text-zinc-900 and placeholder:text-zinc-500 */
-                                  className="!text-zinc-900 placeholder:text-zinc-500 bg-zinc-50 border-zinc-200 focus-visible:ring-zinc-300 rounded-xl text-sm h-10 font-semibold"
-                                  value={elem.title}
+                          <Input
+                            className={appleInputCls}
+                            value={elem.subtitle}
+                            onChange={(e) => {
+                              if (e.target.value.length <= 80)
+                                setFormData((prev) => ({
+                                  ...prev,
+                                  elements: prev.elements.map((el, i) =>
+                                    i === eIdx
+                                      ? { ...el, subtitle: e.target.value }
+                                      : el
+                                  ),
+                                }));
+                            }}
+                            placeholder="Subtitle (max 80 chars)"
+                            maxLength={80}
+                          />
+                        </div>
+
+                        <div className="p-4 space-y-2.5 bg-[#fafafa]">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6e6e73]">
+                              Card Buttons
+                            </span>
+                            <span className="text-[11px] text-[#6e6e73] tabular-nums">
+                              {elem.buttons.length}/2
+                            </span>
+                          </div>
+
+                          {elem.buttons.map((btn, bIdx) => (
+                            <div key={bIdx} className="space-y-2">
+                              <div className="flex items-center gap-2">
+                                <select
+                                  value={btn.type}
                                   onChange={(e) => {
-                                    if (e.target.value.length <= 80)
-                                      setFormData(prev => ({
-                                        ...prev,
-                                        elements: prev.elements.map((el, i) => i === eIdx ? { ...el, title: e.target.value } : el)
-                                      }));
-                                  }}
-                                  placeholder="Title (Max 80)"
-                                  maxLength={80}
-                                />
-                              </div>
-                              <div>
-                                <Input
-                                  /* FIXED VISIBILITY: Added !text-zinc-900 and placeholder:text-zinc-500 */
-                                  className="!text-zinc-900 placeholder:text-zinc-500 bg-zinc-50 border-zinc-200 focus-visible:ring-zinc-300 rounded-xl text-xs h-10"
-                                  value={elem.subtitle}
-                                  onChange={(e) => {
-                                    if (e.target.value.length <= 80)
-                                      setFormData(prev => ({
-                                        ...prev,
-                                        elements: prev.elements.map((el, i) => i === eIdx ? { ...el, subtitle: e.target.value } : el)
-                                      }));
-                                  }}
-                                  placeholder="Subtitle (Max 80)"
-                                  maxLength={80}
-                                />
-                              </div>
-                            </div>
-
-                            {/* Buttons Builder (Max 2 for generic) */}
-                            <div className="space-y-3 pt-3 border-t border-zinc-100">
-                              <div className="flex items-center justify-between mb-1">
-                                <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest">Buttons</span>
-                                <span className="text-[10px] font-bold text-zinc-500 bg-zinc-100 px-1.5 py-0.5 rounded">{elem.buttons.length}/2</span>
-                              </div>
-                              
-                              {elem.buttons.map((btn, bIdx) => (
-                                <div key={bIdx} className="space-y-2 relative group">
-                                  <div className="flex items-center gap-2">
-                                    <select
-                                      value={btn.type}
-                                      onChange={(e) => {
-                                        const newType = e.target.value as "web_url" | "postback";
-                                        setFormData(prev => ({
-                                          ...prev,
-                                          elements: prev.elements.map((el, i) => i === eIdx ? {
-                                            ...el, buttons: el.buttons.map((b, bi) => bi === bIdx ? { ...b, type: newType } : b)
-                                          } : el)
-                                        }));
-                                      }}
-                                      className="text-[10px] font-bold text-zinc-600 bg-zinc-50 border border-zinc-200 rounded-lg px-2 py-1.5 cursor-pointer outline-none"
-                                    >
-                                      <option value="web_url">🔗 Link</option>
-                                      <option value="postback">⚡ Action</option>
-                                    </select>
-                                    
-                                    <Input
-                                      className={uniformButtonInputClass}
-                                      placeholder="Button Text"
-                                      value={btn.title}
-                                      onChange={(e) => {
-                                        setFormData(prev => ({
-                                          ...prev,
-                                          elements: prev.elements.map((el, i) => i === eIdx ? {
-                                            ...el, buttons: el.buttons.map((b, bi) => bi === bIdx ? { ...b, title: e.target.value } : b)
-                                          } : el)
-                                        }));
-                                      }}
-                                    />
-                                    
-                                    {elem.buttons.length > 1 && (
-                                      <button
-                                        onClick={() => {
-                                          setFormData(prev => ({
-                                            ...prev,
-                                            elements: prev.elements.map((el, i) => i === eIdx ? {
-                                              ...el, buttons: el.buttons.filter((_, bi) => bi !== bIdx)
-                                            } : el)
-                                          }));
-                                        }}
-                                        className="text-zinc-400 hover:text-red-500 p-1.5 shrink-0 transition-colors"
-                                      >
-                                        <Trash2 className="size-4" />
-                                      </button>
-                                    )}
-                                  </div>
-                                  
-                                  {btn.type === "web_url" && (
-                                    <Input
-                                      className="text-xs bg-zinc-50 border-zinc-200 rounded-xl h-9 px-3 w-full"
-                                      placeholder="https://..."
-                                      value={btn.url}
-                                      onChange={(e) => {
-                                        setFormData(prev => ({
-                                          ...prev,
-                                          elements: prev.elements.map((el, i) => i === eIdx ? {
-                                            ...el, buttons: el.buttons.map((b, bi) => bi === bIdx ? { ...b, url: e.target.value } : b)
-                                          } : el)
-                                        }));
-                                      }}
-                                    />
-                                  )}
-                                </div>
-                              ))}
-                              
-                              {elem.buttons.length < 2 && (
-                                <button
-                                  onClick={() => {
-                                    setFormData(prev => ({
+                                    const newType = e.target.value as
+                                      | "web_url"
+                                      | "postback";
+                                    setFormData((prev) => ({
                                       ...prev,
-                                      elements: prev.elements.map((el, i) => i === eIdx ? {
-                                        ...el, buttons: [...el.buttons, { type: "postback", title: "Action", url: "", payload: "" }]
-                                      } : el)
+                                      elements: prev.elements.map((el, i) =>
+                                        i === eIdx
+                                          ? {
+                                              ...el,
+                                              buttons: el.buttons.map((b, bi) =>
+                                                bi === bIdx
+                                                  ? { ...b, type: newType }
+                                                  : b
+                                              ),
+                                            }
+                                          : el
+                                      ),
                                     }));
                                   }}
-                                  className="w-full mt-2 text-xs font-semibold text-zinc-600 bg-zinc-50 border border-zinc-200 border-dashed rounded-xl py-2 hover:bg-zinc-100 transition-colors"
+                                  className="h-10 text-[12px] font-medium text-[#1d1d1f] bg-white border border-[#d2d2d7] rounded-xl px-2.5 cursor-pointer outline-none"
                                 >
-                                  + Add Button
-                                </button>
+                                  <option value="web_url">Link</option>
+                                  <option value="postback">Action</option>
+                                </select>
+
+                                <div className="relative flex-1 flex items-center">
+                                  <Input
+                                    className={appleButtonInputCls}
+                                    placeholder="Button Label"
+                                    value={btn.title}
+                                    onChange={(e) => {
+                                      setFormData((prev) => ({
+                                        ...prev,
+                                        elements: prev.elements.map((el, i) =>
+                                          i === eIdx
+                                            ? {
+                                                ...el,
+                                                buttons: el.buttons.map((b, bi) =>
+                                                  bi === bIdx
+                                                    ? { ...b, title: e.target.value }
+                                                    : b
+                                                ),
+                                              }
+                                            : el
+                                        ),
+                                      }));
+                                    }}
+                                  />
+                                  <Pencil className="size-3.5 text-[#0066cc]/80 absolute right-3 pointer-events-none" />
+                                </div>
+
+                                {elem.buttons.length > 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setFormData((prev) => ({
+                                        ...prev,
+                                        elements: prev.elements.map((el, i) =>
+                                          i === eIdx
+                                            ? {
+                                                ...el,
+                                                buttons: el.buttons.filter(
+                                                  (_, bi) => bi !== bIdx
+                                                ),
+                                              }
+                                            : el
+                                        ),
+                                      }));
+                                    }}
+                                    className="size-9 rounded-xl bg-white border border-[#e5e5ea] text-[#6e6e73] hover:text-red-600 flex items-center justify-center shrink-0 cursor-pointer"
+                                  >
+                                    <Trash2 className="size-3.5" />
+                                  </button>
+                                )}
+                              </div>
+
+                              {btn.type === "web_url" && (
+                                <Input
+                                  className={appleInputCls}
+                                  placeholder="https://..."
+                                  value={btn.url}
+                                  onChange={(e) => {
+                                    setFormData((prev) => ({
+                                      ...prev,
+                                      elements: prev.elements.map((el, i) =>
+                                        i === eIdx
+                                          ? {
+                                              ...el,
+                                              buttons: el.buttons.map((b, bi) =>
+                                                bi === bIdx
+                                                  ? { ...b, url: e.target.value }
+                                                  : b
+                                              ),
+                                            }
+                                          : el
+                                      ),
+                                    }));
+                                  }}
+                                />
                               )}
                             </div>
-                          </div>
-                        ))}
-                        
-                        {/* Add Card Button */}
-                        {formData.elements.length < 10 && (
-                          <div 
-                            onClick={() => {
-                              setFormData(prev => ({
-                                ...prev,
-                                elements: [...prev.elements, {
-                                  id: `elem_${Date.now()}`,
-                                  imageUrl: "", imageFile: null, title: "", subtitle: "",
-                                  buttons: [{ type: "postback", title: "Button", url: "", payload: "" }]
-                                }]
-                              }));
-                            }}
-                            className="min-w-[80px] shrink-0 border-2 border-dashed border-zinc-200 rounded-3xl flex flex-col items-center justify-center cursor-pointer hover:border-zinc-300 hover:bg-zinc-50 transition-all text-zinc-400 group"
-                          >
-                            <CopyPlus className="size-6 group-hover:scale-110 transition-transform mb-2" />
-                            <span className="text-[10px] font-bold uppercase">Add Card</span>
-                          </div>
-                        )}
+                          ))}
+
+                          {elem.buttons.length < 2 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setFormData((prev) => ({
+                                  ...prev,
+                                  elements: prev.elements.map((el, i) =>
+                                    i === eIdx
+                                      ? {
+                                          ...el,
+                                          buttons: [
+                                            ...el.buttons,
+                                            {
+                                              type: "postback",
+                                              title: "Action",
+                                              url: "",
+                                              payload: "",
+                                            },
+                                          ],
+                                        }
+                                      : el
+                                  ),
+                                }));
+                              }}
+                              className="w-full h-9 rounded-xl bg-white border border-[#e5e5ea] text-[12px] font-medium text-[#0066cc] hover:bg-[#f5f5f7] transition-colors cursor-pointer"
+                            >
+                              + Add Button
+                            </button>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  )}
-                </div>
+                    ))}
+
+                    {formData.elements.length < 10 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFormData((prev) => ({
+                            ...prev,
+                            elements: [
+                              ...prev.elements,
+                              {
+                                id: `elem_${Date.now()}`,
+                                imageUrl: "",
+                                imageFile: null,
+                                title: "",
+                                subtitle: "",
+                                buttons: [
+                                  {
+                                    type: "postback",
+                                    title: "Button",
+                                    url: "",
+                                    payload: "",
+                                  },
+                                ],
+                              },
+                            ],
+                          }));
+                        }}
+                        className="min-w-[100px] shrink-0 border border-dashed border-[#d2d2d7] bg-white rounded-2xl flex flex-col items-center justify-center cursor-pointer hover:border-[#0066cc] text-[#0066cc] p-4 gap-2 transition-colors"
+                      >
+                        <CopyPlus className="size-5" />
+                        <span className="text-[12px] font-medium">Add Card</span>
+                      </button>
+                    )}
+                  </div>
+
+                  <p className="text-[12px] text-[#6e6e73] px-1 mt-1 leading-relaxed">
+                    Swipeable image cards sent inside Instagram DMs. Add up to 10 cards with links or quick-reply buttons.
+                  </p>
+                </section>
               )}
+
+              <FormSafetyPromise message="Your triggers, reply templates, and DM links remain encrypted inside your Loomingo workspace and are never shared." />
+            </div>
+          )}
+        </div>
+
+        {/* Sticky Apple Settings Modal Footer */}
+        {modalStep > 0 && (
+          <div className="bg-white/95 backdrop-blur-md px-5 py-3.5 border-t border-[#e5e5ea] shrink-0 space-y-1.5">
+            <div className="flex items-center gap-2">
+              {(!isEditing || modalStep > 1) && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => setModalStep((s) => s - 1)}
+                  className="rounded-full text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-[#f5f5f7] h-10 px-4 text-[14px] font-medium cursor-pointer"
+                  disabled={isSubmitting}
+                >
+                  Back
+                </Button>
+              )}
+
+              {modalStep === 3 && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setIsPreviewOpen(true)}
+                  className="rounded-full h-10 px-4 text-[14px] font-medium border-[#d2d2d7] bg-white text-[#1d1d1f] hover:bg-[#f5f5f7] shadow-none cursor-pointer"
+                  disabled={isSubmitting}
+                >
+                  <Eye className="mr-1.5 size-4 text-[#0066cc]" /> Preview
+                </Button>
+              )}
+
+              <Button
+                type="button"
+                onClick={() => {
+                  if (modalStep === 1 && !formData.isTriggerless) {
+                    if (formData.keywordInput.trim()) {
+                      commitKeywordInput();
+                    } else if (formData.triggerKeywords.length === 0) {
+                      return;
+                    }
+                  }
+                  if (modalStep === 3) {
+                    handleSubmit();
+                  } else {
+                    setModalStep((s) => s + 1);
+                  }
+                }}
+                className="flex-1 h-10 rounded-full text-[14px] font-medium flex items-center justify-center bg-[#0066cc] hover:bg-[#0077ed] text-white shadow-none transition-colors disabled:opacity-45 cursor-pointer"
+                disabled={isSubmitting || isStep1MissingKeywords}
+              >
+                {isSubmitting ? (
+                  <>
+                    <Loader2 className="mr-1.5 size-4 animate-spin" /> Saving...
+                  </>
+                ) : modalStep === 3 ? (
+                  isEditing ? (
+                    "Update Auto-DM"
+                  ) : (
+                    "Start Auto-DM"
+                  )
+                ) : (
+                  "Next Step"
+                )}
+              </Button>
             </div>
 
-            {/* Explicit Back & Next Footer Navigation */}
-            {modalStep > 0 && (
-              <div className="p-4 border-t border-[var(--apple-hairline)] bg-white shrink-0 flex gap-2 rounded-b-[2rem]">
-                {(!isEditing || modalStep > 1) && (
-                  <Button
-                    variant="outline"
-                    onClick={() => setModalStep((s) => s - 1)}
-                    className="w-1/4 h-11 rounded-xl text-sm font-semibold border-[var(--apple-hairline)] text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900 px-0 transition-colors"
-                    disabled={isSubmitting}
-                  >
-                    Back
-                  </Button>
-                )}
-
-                {/* --- PREVIEW BUTTON ADDED FOR STEP 3 --- */}
-                {modalStep === 3 && (
-                  <Button
-                    variant="secondary"
-                    onClick={() => setIsPreviewOpen(true)}
-                    className="w-1/3 h-11 rounded-xl text-sm font-semibold transition-colors px-0 bg-zinc-100 text-zinc-700 hover:bg-zinc-200"
-                    disabled={isSubmitting}
-                  >
-                    <Eye className="mr-1.5 size-4" /> Preview
-                  </Button>
-                )}
-
-                <Button
-                  onClick={() => {
-                    if (modalStep === 1 && !formData.isTriggerless) {
-                      if (formData.keywordInput.trim()) {
-                        commitKeywordInput();
-                      } else if (formData.triggerKeywords.length === 0) {
-                        return;
-                      }
-                    }
-                    if (modalStep === 3) {
-                      handleSubmit();
-                    } else {
-                      setModalStep((s) => s + 1);
-                    }
-                  }}
-                  className="flex-1 h-11 rounded-xl text-sm font-semibold flex items-center justify-center bg-zinc-900 text-white transition-all hover:bg-zinc-800 shadow-sm hover:shadow-md active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
-                  disabled={isSubmitting || isStep1MissingKeywords}
-                >
-                  {isSubmitting ? (
-                    <>
-                      <Loader2 className="mr-2 size-4 animate-spin" /> Saving...
-                    </>
-                  ) : modalStep === 3 ? (
-                    isEditing ? "Update Auto-DM" : "Start Auto-DM"
-                  ) : (
-                    "Next Step"
-                  )}
-                </Button>
-              </div>
+            {isStep1MissingKeywords && (
+              <p className="text-[11px] text-[#86868b] text-right">
+                Enter a keyword or enable &ldquo;Reply to ANY comment&rdquo; to continue.
+              </p>
             )}
+          </div>
+        )}
       </DialogContent>
     </Dialog>
   );

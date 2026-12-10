@@ -166,27 +166,31 @@ export function LogoutConfirmModal({
 
   return (
     <div
-      className="fixed inset-0 z-[150] flex items-center justify-center bg-zinc-950/40 backdrop-blur-sm p-4"
+      className="font-apple fixed inset-0 z-[150] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
       onClick={handleBackdropClick}
     >
       <div
-        className="bg-white border border-zinc-100 shadow-2xl rounded-[2rem] relative w-full max-w-[320px] p-8 animate-in zoom-in-95 fade-in duration-200"
+        className="bg-white border border-[#e5e5ea] shadow-2xl rounded-3xl relative w-full max-w-[330px] p-6 animate-in zoom-in-95 fade-in duration-200"
         onClick={(e) => e.stopPropagation()}
       >
-        <h3 className="text-xl font-bold text-center mb-2 text-zinc-900">Sign Out</h3>
-        <p className="text-sm text-zinc-500 text-center mb-8">
-          Are you sure you want to log out of your account?
+        <h3 className="text-[18px] font-semibold text-center mb-1.5 text-[#1d1d1f] tracking-tight">
+          Sign Out
+        </h3>
+        <p className="text-[13px] text-[#6e6e73] text-center mb-6 leading-relaxed">
+          Are you sure you want to log out of your Loomingo account?
         </p>
-        <div className="flex gap-3">
+        <div className="flex gap-2.5">
           <button
+            type="button"
             onClick={onClose}
-            className="flex-1 py-3 rounded-xl border border-zinc-200 text-sm font-semibold text-zinc-600 hover:bg-zinc-50 transition-colors"
+            className="flex-1 h-10 rounded-full border border-[#d2d2d7] bg-white text-[13px] font-medium text-[#1d1d1f] hover:bg-[#f5f5f7] transition-colors cursor-pointer"
           >
             Cancel
           </button>
           <button
+            type="button"
             onClick={onConfirm}
-            className="flex-1 py-3 rounded-xl bg-red-600 text-white text-sm font-semibold hover:bg-red-700 transition-colors shadow-md"
+            className="flex-1 h-10 rounded-full bg-red-600 text-white text-[13px] font-medium hover:bg-red-700 transition-colors cursor-pointer"
           >
             Sign Out
           </button>
@@ -203,39 +207,64 @@ export function LogoutConfirmModal({
 function ProfileMenuItem({
   icon: Icon,
   label,
+  subtitle,
   onClick,
   danger = false,
+  tone = "blue",
 }: {
   icon: React.ElementType;
   label: string;
+  subtitle?: string;
   onClick: () => void;
   danger?: boolean;
+  tone?: "blue" | "slate" | "amber";
 }) {
+  const iconToneClasses = danger
+    ? "bg-red-500/12 text-red-600"
+    : tone === "amber"
+      ? "bg-amber-500/14 text-amber-600"
+      : tone === "slate"
+        ? "bg-[#6e6e73]/12 text-[#1d1d1f]"
+        : "bg-[#0066cc]/12 text-[#0066cc]";
+
   return (
     <button
+      type="button"
       onClick={onClick}
       className={cn(
-        "group w-full flex items-center gap-3 px-2.5 py-2 rounded-xl text-sm text-left transition-all duration-200 active:scale-[0.98]",
+        "group w-full flex items-center gap-3 px-3.5 py-2.5 text-left transition-colors cursor-pointer",
         danger
-          ? "font-semibold text-red-600 hover:bg-red-50"
-          : "font-medium text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900",
+          ? "text-red-600 hover:bg-red-50/70"
+          : "text-[#1d1d1f] hover:bg-[#fafafa]",
       )}
     >
       <span
         className={cn(
-          "flex items-center justify-center size-8 rounded-lg border transition-all duration-200 group-hover:scale-110 group-hover:-rotate-6",
-          danger
-            ? "bg-red-50 border-red-100 text-red-500 group-hover:bg-red-100"
-            : "bg-zinc-50 border-zinc-100 text-zinc-400 group-hover:bg-red-50 group-hover:border-red-100 group-hover:text-red-600",
+          "flex items-center justify-center size-8 rounded-xl shrink-0 transition-transform duration-150 group-hover:scale-105",
+          iconToneClasses,
         )}
       >
         <Icon className="size-4" />
       </span>
-      <span className="flex-1">{label}</span>
+      <div className="flex-1 min-w-0">
+        <span
+          className={cn(
+            "block text-[13px] font-medium truncate",
+            danger ? "text-red-600" : "text-[#1d1d1f]",
+          )}
+        >
+          {label}
+        </span>
+        {subtitle && (
+          <span className="block text-[11px] text-[#6e6e73] truncate">
+            {subtitle}
+          </span>
+        )}
+      </div>
       <ChevronRight
         className={cn(
-          "size-3.5 opacity-0 -translate-x-1 transition-all duration-200 group-hover:opacity-100 group-hover:translate-x-0",
-          danger ? "text-red-400" : "text-zinc-300",
+          "size-4 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5",
+          danger ? "text-red-400" : "text-[#c7c7cc]",
         )}
       />
     </button>
@@ -264,53 +293,80 @@ function ProfileMenuPanel({
   return (
     <div
       className={cn(
-        "w-64 bg-white/95 backdrop-blur-xl border border-zinc-100 shadow-2xl rounded-3xl p-2 flex flex-col z-50",
+        "font-apple w-[272px] bg-[#f5f5f7]/95 backdrop-blur-2xl border border-[#e5e5ea] shadow-[0_20px_50px_-12px_rgba(0,0,0,0.22)] rounded-3xl p-2.5 flex flex-col gap-2 z-50",
         className,
       )}
     >
-      {/* User header */}
-      <div className="flex items-center gap-3 p-2.5 mb-1 rounded-2xl bg-zinc-50 border border-zinc-100">
+      {/* Apple Account Card */}
+      <div className="flex items-center gap-3 p-3 rounded-2xl bg-white border border-[#e5e5ea]">
         <div className="relative shrink-0">
           {customPhoto ? (
             <img
               src={customPhoto}
               alt="Profile"
-              className="size-9 rounded-full object-cover border border-zinc-200"
+              className="size-10 rounded-full object-cover border border-[#e5e5ea]"
               referrerPolicy="no-referrer"
             />
           ) : (
-            <span className="flex items-center justify-center size-9 rounded-full bg-white border border-zinc-200 text-zinc-400">
+            <span className="flex items-center justify-center size-10 rounded-full bg-[#f5f5f7] border border-[#e5e5ea] text-[#6e6e73]">
               <UserCircle className="size-5" />
             </span>
           )}
           <span
             className={cn(
-              "absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full border-2 border-zinc-50",
-              user ? "bg-green-500" : "bg-zinc-300",
+              "absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full border-2 border-white",
+              user ? "bg-[#34c759]" : "bg-[#d2d2d7]",
             )}
           />
         </div>
-        <div className="min-w-0">
-          <p className="text-sm font-semibold text-zinc-900 truncate">
-            {user?.displayName || (user ? "Your account" : "Welcome")}
+        <div className="min-w-0 flex-1">
+          <p className="text-[14px] font-semibold text-[#1d1d1f] truncate leading-tight">
+            {user?.displayName || (user ? "Creator Account" : "Welcome")}
           </p>
-          <p className="text-xs text-zinc-400 truncate">
-            {user?.email || "Sign in to get started"}
+          <p className="text-[11px] text-[#6e6e73] truncate mt-0.5">
+            {user?.email || "Sign in to sync your tools"}
           </p>
         </div>
       </div>
 
-      <ProfileMenuItem icon={Settings} label="Manage Account" onClick={onManageAccount} />
-      <ProfileMenuItem icon={LifeBuoy} label="Help" onClick={onHelp} />
-      <ProfileMenuItem icon={Lightbulb} label="Suggest us" onClick={onSuggest} />
+      {/* Grouped Navigation List */}
+      <div className="bg-white rounded-2xl border border-[#e5e5ea] divide-y divide-[#e5e5ea] overflow-hidden">
+        <ProfileMenuItem
+          icon={Settings}
+          label="Manage Account"
+          subtitle="Profile, alerts & plan"
+          tone="blue"
+          onClick={onManageAccount}
+        />
+        <ProfileMenuItem
+          icon={LifeBuoy}
+          label="Help & Guides"
+          subtitle="Setup docs & support"
+          tone="slate"
+          onClick={onHelp}
+        />
+        <ProfileMenuItem
+          icon={Lightbulb}
+          label="Suggest a Feature"
+          subtitle="Share ideas with our team"
+          tone="amber"
+          onClick={onSuggest}
+        />
+      </div>
 
-      <div className="border-t my-1.5 mx-2 border-zinc-100" />
-
-      {user ? (
-        <ProfileMenuItem icon={LogOut} label="Sign out" onClick={onSignOut} danger />
-      ) : (
-        <ProfileMenuItem icon={UserCircle} label="Sign in / Sign up" onClick={onSignIn} />
-      )}
+      {/* Sign Out / Sign In Card */}
+      <div className="bg-white rounded-2xl border border-[#e5e5ea] overflow-hidden">
+        {user ? (
+          <ProfileMenuItem icon={LogOut} label="Sign Out" onClick={onSignOut} danger />
+        ) : (
+          <ProfileMenuItem
+            icon={UserCircle}
+            label="Sign In / Sign Up"
+            tone="blue"
+            onClick={onSignIn}
+          />
+        )}
+      </div>
     </div>
   );
 }
@@ -498,10 +554,10 @@ export function MobileNavbar() {
             <button
               onClick={() => setIsProfileOpen(!isProfileOpen)}
               className={cn(
-                "flex items-center justify-center size-9 rounded-full transition-all duration-300 active:scale-95",
+                "flex items-center justify-center size-9 rounded-full transition-all duration-300 active:scale-95 cursor-pointer",
                 isProfileOpen
-                  ? "ring-2 ring-red-500 ring-offset-2 ring-offset-white"
-                  : "ring-2 ring-zinc-200 ring-offset-1 ring-offset-white hover:ring-zinc-300"
+                  ? "ring-2 ring-[#0066cc] ring-offset-2 ring-offset-white"
+                  : "ring-1 ring-[#d2d2d7] hover:ring-[#0066cc]/60"
               )}
             >
               {customPhoto ? (

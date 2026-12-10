@@ -9,17 +9,23 @@ import Footer from "@/components/layout/dashboard-footer";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Toaster } from "@/components/ui/sonner";
+import { FormSafetyPromise } from "@/components/ui/privacy-promise";
 import { toast } from "sonner";
-import { Plus, Trash2, Settings, Loader2, FileDown, Check, X, Building, Megaphone, List, ChevronDown, Calendar, Edit3, ArrowRight, ArrowLeft, Save, FileText, Search, Receipt, Landmark } from "lucide-react";
+import { Plus, Trash2, Settings, Loader2, FileDown, Check, X, Building, Megaphone, List, ChevronDown, ChevronRight, Calendar, Edit3, ArrowRight, ArrowLeft, Save, FileText, Search, Receipt, Landmark, AlertCircle, CheckCircle2 } from "lucide-react";
 import Link from "next/link";
 import { motion, AnimatePresence } from "motion/react";
 import { InvoiceHtmlPreview } from "@/components/invoice/InvoiceHtmlPreview";
 import { ScaledA4, TemplateThumbnail, buildInvoicePreviewData } from "@/components/invoice/ScaledInvoicePreview";
 import { downloadInvoicePdfInBrowser } from "@/lib/invoice-pdf";
 import {
+  PaymentMethod,
   buildNextInvoiceNumber,
+  compareInvoicesNewestFirst,
   createLocalInvoiceRecord,
+  extractPaymentMethods,
+  getDefaultPaymentMethod,
   invoiceApiFetch,
+  maskAccountNumber,
   mergeInvoicesLocalAndRemote,
   readCachedBrands,
   readCachedCreatorSettings,
@@ -46,17 +52,37 @@ const YEARS = ["2024", "2025", "2026", "2027", "2028"];
 
 const getCurrencySymbol = (c: string) => (c === "USD" ? "$" : c === "EUR" ? "€" : c === "GBP" ? "£" : "₹");
 
+function computeInvoiceTotal(inv: any): { amount: number; currency: string } {
+  const structured = buildInvoicePreviewData(inv);
+  const currency =
+    structured?.invoiceData?.currency ||
+    inv?.currency ||
+    inv?.invoiceData?.currency ||
+    "INR";
+  if (typeof inv?.totalAmount === "number" && !Number.isNaN(inv.totalAmount)) {
+    return { amount: inv.totalAmount, currency };
+  }
+  const items = structured?.lineItems || inv?.lineItems || [];
+  const amount = Array.isArray(items)
+    ? items.reduce(
+        (sum: number, item: any) => sum + (Number(item?.price) || 0) * (Number(item?.quantity) || 1),
+        0
+      )
+    : 0;
+  return { amount, currency };
+}
+
 // ————— Ledger design tokens —————
-// Ink navy for primary actions, emerald for "money" moments, warm paper surfaces.
-const INK = "#1d1d1f";        // Apple ink
-const INK_HOVER = "#1f3450";
-const MONEY = "#0066cc";      // Apple blue accent
+// Obsidian ink for primary actions, subtle emerald for verified/monetary cues, Apple paper surfaces.
+const INK = "#1d1d1f";
+const INK_HOVER = "#333336";
+const MONEY = "#047857";      // Restrained financial emerald accent
 const PAPER = "#ffffff";      // Apple white page
 
 // Shared control styles: explicit colors so inputs stay readable
 // regardless of the system dark-mode preference (page is light-locked).
-const inputCls = "h-10 sm:h-11 rounded-xl border-[var(--apple-hairline)] bg-white text-zinc-900 text-base sm:text-sm placeholder:text-zinc-400 shadow-sm focus-visible:ring-2 focus-visible:ring-[var(--apple-blue)]/25 focus-visible:border-[var(--apple-ink)] transition-all duration-200";
-const selectCls = "w-full rounded-xl border border-[var(--apple-hairline)] bg-white text-zinc-900 text-base sm:text-sm outline-none focus:border-[var(--apple-ink)] appearance-none shadow-sm h-10 sm:h-11 transition-colors";
+const inputCls = "h-10 sm:h-11 rounded-xl border-[var(--apple-hairline)] bg-white text-zinc-900 text-base sm:text-sm placeholder:text-zinc-400 shadow-sm focus-visible:ring-2 focus-visible:ring-[#1d1d1f]/15 focus-visible:border-[#1d1d1f] transition-all duration-200";
+const selectCls = "w-full rounded-xl border border-[var(--apple-hairline)] bg-white text-zinc-900 text-base sm:text-sm outline-none focus:border-[#1d1d1f] appearance-none shadow-sm h-10 sm:h-11 transition-colors";
 const cardCls = "border-t border-[var(--apple-hairline)]"; // flat section divider, no card
 const kickerCls = "text-[12px] font-semibold uppercase tracking-[0.14em] text-[var(--apple-gray-2)]";
 
@@ -125,6 +151,7 @@ export default function InvoiceGeneratorDashboard() {
   const [selectedDeliverables, setSelectedDeliverables] = useState<string[]>([]);
   const [otherDeliverable, setOtherDeliverable] = useState("");
   const [showOtherDeliverableInput, setShowOtherDeliverableInput] = useState(false);
+  const [selectedPaymentId, setSelectedPaymentId] = useState<string>("");
 
   const [lineItems, setLineItems] = useState([
     { no: 1, type: "Reels", name: "Instagram Reel", quantity: 1, price: 0, adRightsFrom: "", adRightsTo: "", adRightsYear: new Date().getFullYear().toString() }
@@ -149,7 +176,7 @@ export default function InvoiceGeneratorDashboard() {
     const cachedSettings = readCachedCreatorSettings(userId);
 
     if (cachedInv.length > 0 || cachedBrands.length > 0 || cachedSettings) {
-      if (cachedInv.length > 0) setInvoices(cachedInv);
+      if (cachedInv.length > 0) setInvoices([...cachedInv].sort(compareInvoicesNewestFirst));
       if (cachedBrands.length > 0) setBrands(cachedBrands);
       if (cachedSettings) setCreatorSettings(cachedSettings);
       setIsLoading(false);
@@ -227,7 +254,18 @@ export default function InvoiceGeneratorDashboard() {
       return item;
     });
 
-    return { ...formData, deliverables: finalDeliverables, lineItems: formattedLineItems };
+    const paymentMethods = extractPaymentMethods(creatorSettings);
+    const chosenBank =
+      paymentMethods.find((m) => m.id === selectedPaymentId) ||
+      getDefaultPaymentMethod(creatorSettings) ||
+      null;
+
+    return {
+      ...formData,
+      deliverables: finalDeliverables,
+      lineItems: formattedLineItems,
+      paymentDetails: chosenBank,
+    };
   };
 
   const handleDownloadPreview = async () => {
@@ -359,28 +397,31 @@ export default function InvoiceGeneratorDashboard() {
       const invoiceData = buildWizardPayload();
       const localRecord = createLocalInvoiceRecord(user.uid, invoiceData, invoices);
 
-      const optimisticList = [localRecord, ...invoices];
+      const optimisticList = [localRecord, ...invoices].sort(compareInvoicesNewestFirst);
       setInvoices(optimisticList);
       writeCachedInvoices(user.uid, optimisticList);
       setIsWizardOpen(false);
       toast.success(`Invoice Generated: ${localRecord.invoiceNumber}`);
 
       // Persist structured invoice metadata directly to Loomingo's Spring Boot PostgreSQL backend
-      void invoiceApiFetch<{ success: boolean; invoice: any }>(user, "/invoices", {
-        method: "POST",
-        body: JSON.stringify({ invoiceData: localRecord.invoiceData }),
-      })
-        .then((res) => {
-          if (!res?.invoice) return;
-          const reconciled = readCachedInvoices(user.uid).map((item) =>
-            item.id === localRecord.id ? res.invoice : item
-          );
+      try {
+        const res = await invoiceApiFetch<{ success: boolean; invoice: any }>(user, "/invoices", {
+          method: "POST",
+          body: JSON.stringify({
+            invoiceData: localRecord.invoiceData,
+            createdAt: localRecord.createdAt,
+          }),
+        });
+        if (res?.invoice) {
+          const reconciled = readCachedInvoices(user.uid)
+            .map((item) => (item.id === localRecord.id ? res.invoice : item))
+            .sort(compareInvoicesNewestFirst);
           setInvoices(reconciled);
           writeCachedInvoices(user.uid, reconciled);
-        })
-        .catch(() => {
-          toast.error("Saved locally on this device; database sync failed.");
-        });
+        }
+      } catch {
+        toast.error("Saved locally on this device; database sync failed.");
+      }
     } finally {
       setIsSaving(false);
     }
@@ -405,15 +446,17 @@ export default function InvoiceGeneratorDashboard() {
         });
         updatedFromServer = res?.invoice || null;
       }
-      const nextInvoices = invoices.map((i) =>
-        i.id === editingInvoice.id
-          ? updatedFromServer || {
-              ...i,
-              createdAt: nextIso,
-              invoiceData: i.invoiceData ? { ...i.invoiceData, liveDate: editDate } : i.invoiceData,
-            }
-          : i
-      );
+      const nextInvoices = invoices
+        .map((i) =>
+          i.id === editingInvoice.id
+            ? updatedFromServer || {
+                ...i,
+                createdAt: nextIso,
+                invoiceData: i.invoiceData ? { ...i.invoiceData, liveDate: editDate } : i.invoiceData,
+              }
+            : i
+        )
+        .sort(compareInvoicesNewestFirst);
       setInvoices(nextInvoices);
       writeCachedInvoices(user.uid, nextInvoices);
       setEditingInvoice(null);
@@ -449,6 +492,17 @@ export default function InvoiceGeneratorDashboard() {
         : brands.map((b) => (b.id === editingBrand.id ? savedBrand : b));
       setBrands(nextBrands);
       writeCachedBrands(user.uid, nextBrands);
+      if (isWizardOpen && isNew) {
+        setFormData((prev) => ({
+          ...prev,
+          brandName: savedBrand.name || "",
+          billingAddress: savedBrand.address || "",
+          gstin: savedBrand.gstin || "",
+          pan: savedBrand.pan || "",
+          contact: savedBrand.contact || "",
+          brandEmail: savedBrand.email || "",
+        }));
+      }
       setIsBrandModalOpen(false);
       toast.success(isNew ? "Brand created successfully!" : "Brand updated successfully!");
     } catch (e) {
@@ -464,6 +518,8 @@ export default function InvoiceGeneratorDashboard() {
     setSelectedDeliverables([]);
     setOtherDeliverable("");
     setShowOtherDeliverableInput(false);
+    const defaultBank = getDefaultPaymentMethod(creatorSettings);
+    setSelectedPaymentId(defaultBank?.id || "");
     setLineItems([{ no: 1, type: "Reels", name: "Instagram Reel Content & Promotion", quantity: 1, price: 0, adRightsFrom: "", adRightsTo: "", adRightsYear: new Date().getFullYear().toString() }]);
     setWizardStep(1);
     setIsWizardOpen(true);
@@ -477,287 +533,620 @@ export default function InvoiceGeneratorDashboard() {
     setPreviewPdfUrl(null);
   };
 
+  const savedBanks = extractPaymentMethods(creatorSettings);
+  const defaultBank = getDefaultPaymentMethod(creatorSettings);
+  const isProfileReady = Boolean(creatorSettings?.creatorName?.trim()) && savedBanks.length > 0;
+
   return (
-    <div className="flex min-h-[100dvh] font-sans text-zinc-900" style={{ backgroundColor: PAPER }}>
+    <div className="font-apple min-h-[100dvh] bg-white text-[#1d1d1f] pb-24 md:pb-0">
       <Toaster position="top-center" richColors />
       <DesktopSidebar />
       <MobileNavbar />
 
-      <main className="font-apple flex-1 pt-[calc(4rem+var(--promo-h,0px))] md:pt-[calc(3rem+var(--promo-h,0px))] pb-24 md:pb-8 w-full overflow-x-hidden">
+      <main className="pt-[calc(4rem+var(--promo-h,0px))] md:pt-[calc(3rem+var(--promo-h,0px))] w-full overflow-x-hidden">
+        {/* ━━━━ BAND 1 · HERO & ARCHITECTURAL SPEC BAR (Pure White) ━━━━ */}
+        <section className="w-full bg-white border-b border-[#e5e5ea]">
+          <div className="w-full max-w-6xl mx-auto px-5 sm:px-8 pt-8 sm:pt-12 pb-10 sm:pb-12 space-y-6">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
+              <div className="space-y-2">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#6e6e73]">
+                  Creator Billing Studio
+                </p>
+                <h1 className="apple-display text-[34px] sm:text-[48px] tracking-[-0.028em] text-[#1d1d1f]">
+                  Get paid <span className="font-editorial font-normal italic">properly.</span>
+                </h1>
+                <p className="text-[16px] sm:text-[18px] text-[#4b4b50] max-w-xl leading-relaxed">
+                  Tax-compliant sponsorship invoices, brand profiles, and local A4 PDF exports — styled like fine stationery.
+                </p>
+              </div>
 
-        {/* ————— HEADER: flat, same pattern as autodm ————— */}
-        <div className="w-full max-w-5xl mx-auto px-6">
-          <div className="w-full flex flex-col items-start text-left mt-10 md:mt-16 mb-12 gap-3">
-            <p className={kickerCls}>Creator billing desk</p>
-            <h1 className="apple-display text-[34px] md:text-[48px]">Get paid properly.</h1>
-
-            <div className="w-full flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
-              <p className="text-[17px] md:text-[21px] leading-relaxed text-[var(--apple-gray)] max-w-md">
-                Brand-deal invoices that look as professional as your content, drafted and delivered in minutes.
-              </p>
-
-              <div className="flex items-center gap-3 shrink-0">
-                <Link href="/apps/invoice-generator/creator-details">
-                  <Button variant="outline" className="rounded-full border-[var(--apple-hairline)] bg-transparent text-[var(--apple-ink)] hover:bg-[var(--apple-surface-alt)] hover:text-[var(--apple-ink)] h-11 px-5 text-[15px] font-medium transition-colors duration-[240ms] shadow-none" disabled={isLoading}>
-                    <Settings className="mr-2 size-4" /> Creator Details
-                  </Button>
+              <div className="grid grid-cols-2 sm:flex items-center gap-3 shrink-0 w-full md:w-auto">
+                <Link
+                  href="/apps/invoice-generator/creator-details"
+                  className="inline-flex items-center justify-center gap-2 rounded-full border border-[#d2d2d7] bg-[#fafafc] hover:bg-[#f0f0f3] text-[#1d1d1f] h-11 px-5 text-[14px] font-medium transition-colors whitespace-nowrap"
+                >
+                  <Settings className="size-4 text-[#4b4b50]" />
+                  <span>Creator Settings</span>
                 </Link>
-                <Button onClick={() => openNewInvoiceWizard()} disabled={isLoading} className="rounded-full bg-[var(--apple-blue)] hover:bg-[var(--apple-blue-hover)] text-white h-11 px-6 text-[15px] font-medium transition-colors duration-[240ms] shadow-none">
-                  <Plus className="mr-2 size-4" /> Create Invoice
+                <Button
+                  type="button"
+                  onClick={() => openNewInvoiceWizard()}
+                  disabled={isLoading}
+                  className="rounded-full bg-[#1d1d1f] hover:bg-[#333336] text-white h-11 px-6 text-[14px] font-medium shadow-none transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Plus className="size-4 mr-1.5" />
+                  Create Invoice
                 </Button>
               </div>
             </div>
-          </div>
 
-          {/* Stats row — divider columns, same as dashboard/autodm */}
-          <div className="w-full grid grid-cols-3 divide-x divide-[var(--apple-hairline)] mb-4">
-            {[
-              { value: isLoading ? "—" : invoices.length, label: "Invoices raised" },
-              { value: isLoading ? "—" : brands.length, label: "Brands on file" },
-              { value: TEMPLATES.length, label: "Templates" },
-            ].map((stat, i) => (
-              <div key={stat.label} className={`flex flex-col gap-1.5 py-2 ${i === 0 ? "pr-4 md:pr-6" : "px-4 md:px-6"}`}>
-                <span className="text-[10px] md:text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--apple-gray-2)] truncate">
-                  {stat.label}
-                </span>
-                <span className="apple-display text-[28px] md:text-[40px] tabular-nums">{stat.value}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div className="max-w-5xl mx-auto px-6 mt-8 md:mt-12 space-y-14 md:space-y-20">
-
-          {isLoading || !user ? (
-            <div className="space-y-6 animate-pulse mt-8">
-              {/* History Skeleton */}
-              <div className={`${cardCls} pt-8 md:pt-10`}>
-                <div className="h-6 w-32 bg-[var(--apple-surface-alt)] rounded-full mb-4"></div>
-                <div className="flex gap-3 overflow-hidden">
-                  <div className="w-full sm:w-48 h-[220px] bg-[var(--apple-surface-alt)] rounded-2xl shrink-0"></div>
-                  <div className="w-full sm:w-48 h-[220px] bg-[var(--apple-surface-alt)] rounded-2xl shrink-0"></div>
-                  <div className="w-full sm:w-48 h-[220px] bg-[var(--apple-surface-alt)] rounded-2xl shrink-0 hidden sm:block"></div>
-                  <div className="w-full sm:w-48 h-[220px] bg-[var(--apple-surface-alt)] rounded-2xl shrink-0 hidden md:block"></div>
+            {/* Quiet Setup Status Row */}
+            {!isLoading && user && (
+              <Link
+                href="/apps/invoice-generator/creator-details"
+                className="block rounded-2xl border border-[#e5e5ea] bg-[#fafafc] hover:bg-[#f5f5f7] px-4 sm:px-5 py-3.5 transition-colors"
+              >
+                <div className="flex items-center justify-between gap-4">
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <span
+                      className={`size-8 rounded-full flex items-center justify-center shrink-0 ${
+                        isProfileReady
+                          ? "bg-[#ecfdf5] text-[#047857] border border-[#a7f3d0]"
+                          : "bg-amber-50 text-amber-700 border border-amber-200"
+                      }`}
+                    >
+                      {isProfileReady ? (
+                        <CheckCircle2 className="size-4" />
+                      ) : (
+                        <AlertCircle className="size-4" />
+                      )}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-[14px] font-semibold text-[#1d1d1f] truncate">
+                        {isProfileReady
+                          ? `Billing as ${creatorSettings.creatorName}`
+                          : "Complete Creator Settings before billing"}
+                      </p>
+                      <p className="text-[12px] text-[#6e6e73] truncate mt-0.5">
+                        {isProfileReady && defaultBank
+                          ? `Default payout: ${defaultBank.bankName} (${maskAccountNumber(defaultBank.accountNumber)}) · ${savedBanks.length} ${savedBanks.length === 1 ? "bank" : "banks"} saved`
+                          : "Add your business profile, PAN/GSTIN, signature, and payout bank details."}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="inline-flex items-center gap-1 text-[13px] font-medium text-[#1d1d1f] shrink-0">
+                    <span className="hidden sm:inline">{isProfileReady ? "Manage" : "Set Up"}</span>
+                    <ChevronRight className="size-4 text-[#6e6e73]" />
+                  </span>
                 </div>
-              </div>
+              </Link>
+            )}
 
-              {/* Brands Skeleton */}
-              <div className={`${cardCls} pt-8 md:pt-10`}>
-                <div className="h-6 w-32 bg-[var(--apple-surface-alt)] rounded-full mb-4"></div>
-                <div className="flex gap-3 overflow-hidden">
-                  <div className="w-full sm:w-64 h-[120px] bg-[var(--apple-surface-alt)] rounded-2xl shrink-0"></div>
-                  <div className="w-full sm:w-64 h-[120px] bg-[var(--apple-surface-alt)] rounded-2xl shrink-0"></div>
-                  <div className="w-full sm:w-64 h-[120px] bg-[var(--apple-surface-alt)] rounded-2xl shrink-0 hidden md:block"></div>
+            {/* Architectural Ledger Bar */}
+            <div className="border-t border-[#e5e5ea] pt-5 grid grid-cols-3 divide-x divide-[#e5e5ea]">
+              {[
+                {
+                  value: isLoading ? "—" : invoices.length,
+                  label: "Invoices raised",
+                  hint: "Saved on ledger",
+                },
+                {
+                  value: isLoading ? "—" : brands.length,
+                  label: "Brands on file",
+                  hint: "Client rolodex",
+                },
+                {
+                  value: TEMPLATES.length,
+                  label: "Templates",
+                  hint: "A4 stationery",
+                },
+              ].map((stat, idx) => (
+                <div
+                  key={stat.label}
+                  className={idx === 0 ? "pr-4 sm:pr-6" : "px-4 sm:px-6"}
+                >
+                  <p className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.12em] text-[#6e6e73] truncate">
+                    {stat.label}
+                  </p>
+                  <p className="apple-display text-[26px] sm:text-[38px] tabular-nums mt-1">
+                    {stat.value}
+                  </p>
+                  <p className="text-[12px] text-[#86868b] mt-0.5 hidden sm:block">
+                    {stat.hint}
+                  </p>
                 </div>
-              </div>
+              ))}
             </div>
-          ) : (
-            <>
-              {/* Mobile Tabs — sliding ink pill */}
-              <div className="flex sm:hidden p-1 bg-white border border-[var(--apple-hairline)] rounded-full shadow-sm mt-2">
-                {([["history", "History"], ["brands", "Brands"], ["templates", "Templates"]] as const).map(([key, label]) => (
+          </div>
+        </section>
+
+        {/* Mobile Segmented Control Dock (Parchment strip) */}
+        {!isLoading && user && (
+          <div className="sm:hidden bg-[#f5f5f7] px-5 pt-5">
+            <div
+              role="tablist"
+              aria-label="Invoice workspace sections"
+              className="grid grid-cols-3 p-1 rounded-xl bg-[#e5e5ea]"
+            >
+              {(
+                [
+                  { key: "history", label: `Invoices (${invoices.length})` },
+                  { key: "brands", label: `Brands (${brands.length})` },
+                  { key: "templates", label: "Templates" },
+                ] as const
+              ).map(({ key, label }) => {
+                const active = activeMobileTab === key;
+                return (
                   <button
                     key={key}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
                     onClick={() => setActiveMobileTab(key)}
-                    className={`relative flex-1 py-2.5 text-xs font-bold rounded-full transition-colors duration-200 cursor-pointer ${activeMobileTab === key ? "text-white" : "text-zinc-600"}`}
+                    className={`py-2 px-1.5 rounded-lg text-[12px] font-medium transition-all cursor-pointer truncate ${
+                      active
+                        ? "bg-white text-[#1d1d1f] shadow-[0_1px_2px_rgba(0,0,0,0.08)]"
+                        : "text-[#6e6e73]"
+                    }`}
                   >
-                    {activeMobileTab === key && (
-                      <motion.span
-                        layoutId="mobile-tab-pill"
-                        transition={{ type: "spring", stiffness: 400, damping: 32 }}
-                        className="absolute inset-0 rounded-full shadow-sm"
-                        style={{ backgroundColor: INK }}
-                      />
-                    )}
-                    <span className="relative z-10">{label}</span>
+                    {label}
                   </button>
-                ))}
-              </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
-              {/* ————— HISTORY: The Paper Trail ————— */}
-              <motion.section {...sectionReveal} className={`${cardCls} pt-8 md:pt-10 ${activeMobileTab === "history" ? "block" : "hidden sm:block"}`}>
-                <div className="flex items-center justify-between mb-4 gap-3">
+        {isLoading || !user ? (
+          <div className="w-full bg-[#f5f5f7] py-12">
+            <div className="max-w-6xl mx-auto px-5 sm:px-8 space-y-6 animate-pulse">
+              <div className="h-6 w-40 bg-[#e5e5ea] rounded-full" />
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+                <div className="h-64 bg-white rounded-2xl border border-[#e5e5ea]" />
+                <div className="h-64 bg-white rounded-2xl border border-[#e5e5ea] hidden sm:block" />
+                <div className="h-64 bg-white rounded-2xl border border-[#e5e5ea] hidden lg:block" />
+                <div className="h-64 bg-white rounded-2xl border border-[#e5e5ea] hidden lg:block" />
+              </div>
+            </div>
+          </div>
+        ) : (
+          <>
+            {/* ━━━━ BAND 2 · RECENT INVOICES GALLERY (Apple Parchment #f5f5f7) ━━━━ */}
+            <motion.section
+              {...sectionReveal}
+              className={`w-full bg-[#f5f5f7] py-8 sm:py-14 ${
+                activeMobileTab === "history" ? "block" : "hidden sm:block"
+              }`}
+            >
+              <div className="max-w-6xl mx-auto px-5 sm:px-8 space-y-6">
+                <div className="flex items-end justify-between gap-4">
                   <div>
-                    <p className={kickerCls}>History</p>
-                    <h2 className="text-[21px] md:text-[28px] font-semibold tracking-tight text-[var(--apple-ink)] mt-0.5">Recent invoices</h2>
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#6e6e73]">
+                      Paper Trail
+                    </p>
+                    <h2 className="apple-display text-[24px] sm:text-[32px] mt-1">
+                      Recent invoices
+                    </h2>
                   </div>
-                  <div className="flex items-center gap-3">
-                    <Link href="/apps/invoice-generator/history">
-                      <span className="apple-link text-[14px] whitespace-nowrap">View all ›</span>
+                  <div className="flex items-center gap-4">
+                    <Link
+                      href="/apps/invoice-generator/history"
+                      className="inline-flex items-center gap-1 text-[14px] font-medium text-[#1d1d1f] hover:underline whitespace-nowrap"
+                    >
+                      <span>View all ({invoices.length})</span>
+                      <ChevronRight className="size-4 text-[#6e6e73]" />
                     </Link>
-                    <Button onClick={() => openNewInvoiceWizard()} size="sm" className="rounded-full text-white shadow-sm hidden sm:flex hover:brightness-110 transition-all" style={{ backgroundColor: INK }}>
-                      <Plus className="size-4 mr-1" /> Create New
-                    </Button>
+                    <button
+                      type="button"
+                      onClick={() => openNewInvoiceWizard()}
+                      className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-[#1d1d1f] hover:bg-[#333336] text-white h-9 px-4 text-[13px] font-medium transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <Plus className="size-3.5" /> New Invoice
+                    </button>
                   </div>
                 </div>
-                <div className="grid grid-cols-2 gap-3 sm:flex sm:overflow-x-auto sm:gap-4 sm:pb-2 sm:snap-x sm:snap-mandatory sm:scrollbar-hide">
-                  {/* Create New Invoice card at the front */}
-                  <motion.button
-                    whileHover={{ y: -3 }}
-                    whileTap={{ scale: 0.98 }}
-                    onClick={() => openNewInvoiceWizard()}
-                    className="w-full sm:w-48 sm:snap-start shrink-0 rounded-[18px] border-2 border-dashed border-[var(--apple-blue)]/35 bg-[var(--apple-blue)]/[0.04] hover:bg-[var(--apple-blue)]/[0.08] hover:border-[var(--apple-blue)]/60 transition-colors flex flex-col items-center justify-center gap-2.5 min-h-[180px] sm:min-h-[220px] cursor-pointer group"
-                  >
-                    <span className="size-11 rounded-full text-white flex items-center justify-center shadow-md transition-transform duration-300 group-hover:rotate-90" style={{ backgroundColor: MONEY }}>
-                      <Plus className="size-5" />
-                    </span>
-                    <span className="text-sm font-bold" style={{ color: MONEY }}>New Invoice</span>
-                    <span className="text-[12px] text-[var(--apple-gray-2)] -mt-1">bill the next deal</span>
-                  </motion.button>
 
-                  {invoices.length === 0 ? (
-                    <div className="flex flex-col justify-center px-4">
-                      <p className="text-[17px] font-semibold text-[var(--apple-ink)]">No invoices yet</p>
-                      <p className="text-xs text-zinc-400 mt-1">Your saved invoices will appear here.</p>
+                {invoices.length === 0 ? (
+                  <div className="bg-white rounded-2xl border border-[#e5e5ea] p-10 text-center space-y-3 shadow-[0_10px_30px_-14px_rgba(0,0,0,0.08)]">
+                    <div className="size-12 rounded-2xl bg-[#f5f5f7] border border-[#e5e5ea] text-[#1d1d1f] flex items-center justify-center mx-auto">
+                      <Receipt className="size-5" />
                     </div>
-                  ) : (
-                    invoices.slice(0, 10).map((inv, i) => {
-                      const thumb = buildInvoicePreviewData(inv);
-                      return (
-                        <motion.div
-                          key={inv.id || i}
-                          initial={{ opacity: 0, y: 14 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          transition={{ delay: Math.min(i * 0.05, 0.35), duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-                          className="w-full sm:w-48 sm:snap-start shrink-0 rounded-[18px] bg-[var(--apple-surface-alt)] hover:bg-[#efeff1] hover:-translate-y-0.5 transition-all duration-300 overflow-hidden group"
-                        >
-                          {/* Exact invoice preview (top of the document) */}
-                          <div onClick={() => openPreviewFromHistory(inv)} className="relative h-28 sm:h-36 overflow-hidden cursor-pointer bg-white border-b border-[var(--apple-hairline)]">
-                            {thumb ? (
-                              <ScaledA4 className="pointer-events-none select-none">
-                                <InvoiceHtmlPreview invoiceData={thumb.invoiceData} lineItems={thumb.lineItems} creatorSettings={creatorSettings} />
-                              </ScaledA4>
-                            ) : (
-                              <div className="h-full flex items-center justify-center">
-                                <FileText className="size-10 text-zinc-300" />
+                    <div className="space-y-1">
+                      <h3 className="text-[18px] font-semibold text-[#1d1d1f]">
+                        No invoices raised yet
+                      </h3>
+                      <p className="text-[14px] text-[#6e6e73] max-w-md mx-auto">
+                        Create your first sponsorship invoice in two guided steps and export a print-ready A4 PDF directly in your browser.
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      onClick={() => openNewInvoiceWizard()}
+                      className="rounded-full bg-[#1d1d1f] hover:bg-[#333336] text-white h-10 px-6 text-[14px] font-medium shadow-none cursor-pointer"
+                    >
+                      <Plus className="size-4 mr-1.5" /> Create First Invoice
+                    </Button>
+                  </div>
+                ) : (
+                  <>
+                    {/* Mobile Grouped Inset List */}
+                    <div className="sm:hidden bg-white rounded-2xl border border-[#e5e5ea] divide-y divide-[#e5e5ea] overflow-hidden shadow-[0_6px_24px_-12px_rgba(0,0,0,0.08)]">
+                      {invoices.slice(0, 8).map((inv, i) => {
+                        const { amount, currency } = computeInvoiceTotal(inv);
+                        const rowKey = inv.id || inv.invoiceNumber || i;
+                        const isRowDownloading = downloadingInvoiceId === (inv.id || inv.invoiceNumber);
+                        return (
+                          <div key={rowKey} className="p-4 space-y-3">
+                            <button
+                              type="button"
+                              onClick={() => openPreviewFromHistory(inv)}
+                              className="w-full flex items-center justify-between gap-3 text-left cursor-pointer"
+                            >
+                              <div className="flex items-center gap-3 min-w-0">
+                                <span className="size-10 rounded-xl bg-[#f5f5f7] border border-[#e5e5ea] text-[#1d1d1f] flex items-center justify-center shrink-0">
+                                  <FileText className="size-4" />
+                                </span>
+                                <div className="min-w-0">
+                                  <p className="text-[15px] font-semibold text-[#1d1d1f] truncate">
+                                    {inv.brandName}
+                                  </p>
+                                  <p className="text-[12px] text-[#6e6e73] truncate">
+                                    {inv.campaignName || "Sponsorship Deal"} ·{" "}
+                                    <span className="font-mono">{inv.invoiceNumber}</span>
+                                  </p>
+                                </div>
                               </div>
-                            )}
-                            <div className="absolute inset-0 bg-gradient-to-t from-white/70 via-transparent to-transparent" />
+                              <div className="text-right shrink-0">
+                                <p className="text-[14px] font-semibold text-[#1d1d1f] tabular-nums">
+                                  {getCurrencySymbol(currency)}
+                                  {amount.toLocaleString("en-IN", { maximumFractionDigits: 2 })}
+                                </p>
+                                <p className="text-[11px] text-[#86868b] tabular-nums">
+                                  {inv.createdAt ? new Date(inv.createdAt).toLocaleDateString() : "—"}
+                                </p>
+                              </div>
+                            </button>
+
+                            <div className="flex items-center gap-2 pt-0.5">
+                              <button
+                                type="button"
+                                onClick={() => openPreviewFromHistory(inv)}
+                                className="flex-1 h-8 rounded-lg bg-[#f5f5f7] hover:bg-[#e5e5ea] text-[12px] font-medium text-[#1d1d1f] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                              >
+                                Preview
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDirectDownload(inv)}
+                                disabled={isRowDownloading}
+                                className="flex-1 h-8 rounded-lg bg-[#1d1d1f] hover:bg-[#333336] text-[12px] font-medium text-white inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                              >
+                                {isRowDownloading ? (
+                                  <Loader2 className="size-3.5 animate-spin" />
+                                ) : (
+                                  <FileDown className="size-3.5" />
+                                )}
+                                Export PDF
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openEditDate(inv)}
+                                className="h-8 px-3 rounded-lg bg-[#f5f5f7] hover:bg-[#e5e5ea] text-[12px] font-medium text-[#6e6e73] inline-flex items-center justify-center gap-1 cursor-pointer"
+                                title="Edit invoice date"
+                              >
+                                <Edit3 className="size-3.5" />
+                                Date
+                              </button>
+                            </div>
                           </div>
-                          <div className="p-3">
-                            <div className="flex items-center justify-between gap-1 mb-1">
-                              <span className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded truncate" style={{ backgroundColor: "#1d1d1f0d", color: INK }}>{inv.invoiceNumber}</span>
-                              <div className="flex items-center gap-0.5 shrink-0">
+                        );
+                      })}
+                    </div>
+
+                    {/* Desktop Archival Specimen Cards */}
+                    <div className="hidden sm:grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
+                      {invoices.slice(0, 8).map((inv, i) => {
+                        const thumb = buildInvoicePreviewData(inv);
+                        const { amount, currency } = computeInvoiceTotal(inv);
+                        const isCardDownloading = downloadingInvoiceId === (inv.id || inv.invoiceNumber);
+                        return (
+                          <motion.div
+                            key={inv.id || i}
+                            initial={{ opacity: 0, y: 12 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ delay: Math.min(i * 0.04, 0.25), duration: 0.3 }}
+                            className="bg-white rounded-2xl border border-[#e5e5ea] shadow-[0_10px_28px_-12px_rgba(0,0,0,0.10)] hover:shadow-[0_18px_40px_-12px_rgba(0,0,0,0.16)] hover:-translate-y-0.5 transition-all duration-300 overflow-hidden flex flex-col group"
+                          >
+                            <div
+                              onClick={() => openPreviewFromHistory(inv)}
+                              className="relative h-40 overflow-hidden cursor-pointer bg-[#fafafc] border-b border-[#e5e5ea]"
+                            >
+                              {thumb ? (
+                                <ScaledA4 className="pointer-events-none select-none">
+                                  <InvoiceHtmlPreview
+                                    invoiceData={thumb.invoiceData}
+                                    lineItems={thumb.lineItems}
+                                    creatorSettings={creatorSettings}
+                                  />
+                                </ScaledA4>
+                              ) : (
+                                <div className="h-full flex items-center justify-center">
+                                  <FileText className="size-9 text-[#d2d2d7]" />
+                                </div>
+                              )}
+                              <div className="absolute inset-0 bg-gradient-to-t from-black/[0.04] via-transparent to-transparent" />
+                            </div>
+
+                            <div className="p-4 flex-1 flex flex-col justify-between gap-3.5">
+                              <div
+                                onClick={() => openPreviewFromHistory(inv)}
+                                className="cursor-pointer space-y-1.5"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-[11px] font-mono font-medium px-2 py-0.5 rounded-md bg-[#f5f5f7] text-[#4b4b50] border border-[#e5e5ea] truncate">
+                                    {inv.invoiceNumber}
+                                  </span>
+                                  <span className="text-[14px] font-semibold text-[#1d1d1f] tabular-nums shrink-0">
+                                    {getCurrencySymbol(currency)}
+                                    {amount.toLocaleString("en-IN", { maximumFractionDigits: 2 })}
+                                  </span>
+                                </div>
+                                <h3 className="text-[15px] font-semibold text-[#1d1d1f] truncate pt-0.5">
+                                  {inv.brandName}
+                                </h3>
+                                <p className="text-[12px] text-[#6e6e73] truncate">
+                                  {inv.campaignName || "Sponsorship Deal"} ·{" "}
+                                  <span className="tabular-nums">
+                                    {inv.createdAt ? new Date(inv.createdAt).toLocaleDateString() : "—"}
+                                  </span>
+                                </p>
+                              </div>
+
+                              <div className="flex items-center gap-1.5 pt-2.5 border-t border-[#e5e5ea]">
                                 <button
-                                  onClick={(e) => { e.stopPropagation(); handleDirectDownload(inv); }}
-                                  disabled={downloadingInvoiceId === (inv.id || inv.invoiceNumber)}
-                                  title="Download PDF"
-                                  className="shrink-0 p-1.5 rounded-full bg-[var(--apple-surface-alt)] text-zinc-600 hover:text-[var(--apple-blue)] transition-colors cursor-pointer disabled:opacity-50"
+                                  type="button"
+                                  onClick={() => openPreviewFromHistory(inv)}
+                                  className="flex-1 h-8 rounded-lg bg-[#f5f5f7] hover:bg-[#e5e5ea] text-[12px] font-medium text-[#1d1d1f] transition-colors cursor-pointer"
                                 >
-                                  {downloadingInvoiceId === (inv.id || inv.invoiceNumber) ? (
-                                    <Loader2 className="size-3 animate-spin" />
-                                  ) : (
-                                    <FileDown className="size-3" />
-                                  )}
+                                  Preview
                                 </button>
                                 <button
-                                  onClick={(e) => { e.stopPropagation(); openEditDate(inv); }}
-                                  title="Edit invoice date"
-                                  className="shrink-0 p-1.5 rounded-full bg-[var(--apple-surface-alt)] text-zinc-600 hover:text-white transition-colors cursor-pointer"
-                                  onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = INK)}
-                                  onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "")}
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleDirectDownload(inv);
+                                  }}
+                                  disabled={isCardDownloading}
+                                  title="Download PDF"
+                                  className="h-8 px-3 rounded-lg bg-[#1d1d1f] hover:bg-[#333336] text-white text-[12px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
                                 >
-                                  <Edit3 className="size-3" />
+                                  {isCardDownloading ? (
+                                    <Loader2 className="size-3.5 animate-spin" />
+                                  ) : (
+                                    <FileDown className="size-3.5" />
+                                  )}
+                                  PDF
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    openEditDate(inv);
+                                  }}
+                                  title="Edit invoice date"
+                                  className="size-8 rounded-lg bg-[#f5f5f7] hover:bg-[#e5e5ea] text-[#6e6e73] hover:text-[#1d1d1f] inline-flex items-center justify-center transition-colors cursor-pointer"
+                                >
+                                  <Edit3 className="size-3.5" />
                                 </button>
                               </div>
                             </div>
-                            <h3 onClick={() => openPreviewFromHistory(inv)} className="font-bold text-sm text-zinc-950 truncate cursor-pointer">{inv.brandName}</h3>
-                            <p className="text-[11px] text-zinc-500 truncate">{inv.campaignName || 'No Campaign Name'}</p>
-                            <p className="text-[10px] text-zinc-400 mt-1.5 font-medium tabular-nums">{new Date(inv.createdAt).toLocaleDateString()}</p>
-                          </div>
-                        </motion.div>
-                      );
-                    })
-                  )}
-                </div>
-              </motion.section>
+                          </motion.div>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+              </div>
+            </motion.section>
 
-              {/* ————— SAVED BRANDS: The Rolodex ————— */}
-              <motion.section {...sectionReveal} className={`${cardCls} pt-8 md:pt-10 ${activeMobileTab === "brands" ? "block" : "hidden sm:block"}`}>
-                <div className="mb-4">
-                  <p className={kickerCls}>Brands</p>
-                  <h2 className="text-[21px] md:text-[28px] font-semibold tracking-tight text-[var(--apple-ink)] mt-0.5">Saved brands</h2>
-                </div>
-                <div className="grid grid-cols-2 gap-3 sm:flex sm:overflow-x-auto sm:gap-4 sm:pb-2 sm:snap-x sm:snap-mandatory sm:scrollbar-hide">
-                  <motion.div
-                    whileHover={{ y: -2 }}
-                    whileTap={{ scale: 0.98 }}
-                    onClick={() => { setEditingBrand({ name: "", address: "", gstin: "", pan: "", contact: "", email: "" }); setIsBrandModalOpen(true); }}
-                    className="w-full sm:w-64 sm:snap-start shrink-0 p-3 sm:p-4 rounded-[18px] border-2 border-dashed border-[var(--apple-hairline)] bg-white flex flex-col items-center justify-center cursor-pointer hover:border-[var(--apple-ink)]/50 transition-colors h-[120px] group"
-                  >
-                    <Plus className="size-6 text-zinc-400 mb-2 transition-transform duration-300 group-hover:rotate-90" />
-                    <span className="text-sm font-semibold text-zinc-700">Add New Brand</span>
-                  </motion.div>
-                  {brands.map((b, i) => (
-                    <motion.div
-                      key={b.id || i}
-                      initial={{ opacity: 0, y: 12 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ delay: Math.min(i * 0.04, 0.3), duration: 0.3 }}
-                      className="w-full sm:w-64 sm:snap-start shrink-0 p-3 sm:p-4 rounded-[18px] bg-[var(--apple-surface-alt)] hover:bg-[#efeff1] transition-all duration-300 flex flex-col justify-between h-[120px] relative"
-                    >
-                      <div>
-                        {/* Brand monogram */}
-                        <div className="flex items-center gap-2.5 mb-1.5">
-                          <span className="size-7 rounded-lg text-white text-[11px] font-bold flex items-center justify-center shrink-0" style={{ backgroundColor: INK }}>
-                            {(b.name || "?").charAt(0).toUpperCase()}
-                          </span>
-                          <h3 className="font-bold text-zinc-950 truncate pr-8">{b.name}</h3>
-                        </div>
-                        <p className="text-xs text-zinc-500 truncate">{b.address || 'No Address'}</p>
-                        {(b.gstin || b.pan) && (
-                          <p className="text-[10px] font-semibold mt-2 flex items-center gap-1" style={{ color: MONEY }}>
-                            <Check className="size-3" /> Tax ID attached
-                          </p>
-                        )}
-                      </div>
-                      <button onClick={() => { setEditingBrand(b); setIsBrandModalOpen(true); }} className="absolute top-3 right-3 bg-[var(--apple-surface-alt)] p-2 rounded-full hover:bg-[var(--apple-hairline)] transition-colors cursor-pointer" title="Edit brand">
-                        <Edit3 className="size-3.5 text-zinc-600" />
-                      </button>
-                    </motion.div>
-                  ))}
-                </div>
-              </motion.section>
-
-              {/* ————— TEMPLATES: The Stationery Drawer ————— */}
-              <motion.section {...sectionReveal} className={`${cardCls} pt-8 md:pt-10 ${activeMobileTab === "templates" ? "block" : "hidden sm:block"}`}>
-                <div className="flex items-end justify-between mb-4">
+            {/* ━━━━ BAND 3 · DARK APPLE STUDIO STATIONERY SHOWCASE (#1d1d1f) ━━━━ */}
+            <motion.section
+              {...sectionReveal}
+              className={`w-full bg-[#1d1d1f] text-white py-10 sm:py-16 ${
+                activeMobileTab === "templates" ? "block" : "hidden sm:block"
+              }`}
+            >
+              <div className="max-w-6xl mx-auto px-5 sm:px-8 space-y-7">
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
                   <div>
-                    <p className={kickerCls}>Templates</p>
-                    <h2 className="text-[21px] md:text-[28px] font-semibold tracking-tight text-[var(--apple-ink)] mt-0.5">Templates</h2>
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#a1a1a6]">
+                      Stationery Drawer
+                    </p>
+                    <h2 className="text-[24px] sm:text-[34px] font-semibold tracking-[-0.02em] text-white mt-1">
+                      Six studio <span className="font-editorial font-normal italic text-[#e5e5ea]">layouts.</span>
+                    </h2>
                   </div>
-                  <p className="text-[14px] text-[var(--apple-gray-2)] hidden sm:block">pick one, start billing</p>
+                  <p className="text-[13px] sm:text-[14px] text-[#a1a1a6] max-w-sm">
+                    Select any A4 template below to start a new invoice with your PAN, GSTIN, signature, and chosen payout bank.
+                  </p>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 md:gap-4 pb-2">
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
                   {TEMPLATES.map((t, i) => (
                     <motion.button
                       key={t.id}
+                      type="button"
                       initial={{ opacity: 0, y: 12 }}
                       animate={{ opacity: 1, y: 0 }}
-                      transition={{ delay: Math.min(i * 0.04, 0.25), duration: 0.3 }}
-                      whileHover={{ y: -3 }}
+                      transition={{ delay: Math.min(i * 0.04, 0.24), duration: 0.28 }}
+                      whileHover={{ y: -4 }}
                       onClick={() => openNewInvoiceWizard(t.id)}
-                      className="w-full text-left rounded-[18px] bg-[var(--apple-surface-alt)] overflow-hidden hover:bg-[#efeff1] hover:-translate-y-0.5 transition-all duration-300 cursor-pointer group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--apple-blue)]"
+                      className="w-full text-left rounded-2xl bg-[#272729] border border-white/10 overflow-hidden hover:border-white/30 shadow-[0_20px_44px_-14px_rgba(0,0,0,0.65)] transition-all cursor-pointer group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
                     >
-                      <div className="border-b border-[var(--apple-hairline)]">
+                      <div className="border-b border-white/10 bg-[#2a2a2c]">
                         <TemplateThumbnail templateId={t.id} />
                       </div>
-                      <div className="px-3 py-2 flex items-center justify-between gap-1">
-                        <span className="text-xs font-bold text-zinc-800 truncate">{t.name}</span>
-                        <ArrowRight className="size-3.5 text-zinc-300 group-hover:translate-x-0.5 shrink-0 transition-all duration-200" style={{}} />
+                      <div className="px-3.5 py-3 flex items-center justify-between gap-1.5">
+                        <span className="text-[12px] font-medium text-white truncate">
+                          {t.name}
+                        </span>
+                        <ArrowRight className="size-3.5 text-[#a1a1a6] group-hover:text-white group-hover:translate-x-0.5 shrink-0 transition-all" />
                       </div>
                     </motion.button>
                   ))}
                 </div>
-              </motion.section>
-            </>
-          )}
+              </div>
+            </motion.section>
 
-        </div>
+            {/* ━━━━ BAND 4 · CLIENT ROLODEX / SAVED BRANDS (Pure White) ━━━━ */}
+            <motion.section
+              {...sectionReveal}
+              className={`w-full bg-white py-8 sm:py-14 ${
+                activeMobileTab === "brands" ? "block" : "hidden sm:block"
+              }`}
+            >
+              <div className="max-w-6xl mx-auto px-5 sm:px-8 space-y-6">
+                <div className="flex items-end justify-between gap-4">
+                  <div>
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#6e6e73]">
+                      Client Rolodex
+                    </p>
+                    <h2 className="apple-display text-[24px] sm:text-[32px] mt-1">
+                      Saved brands
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingBrand({ name: "", address: "", gstin: "", pan: "", contact: "", email: "" });
+                      setIsBrandModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#d2d2d7] bg-[#fafafc] hover:bg-[#f0f0f3] text-[#1d1d1f] h-9 px-4 text-[13px] font-medium transition-colors cursor-pointer"
+                  >
+                    <Plus className="size-3.5" /> Add Brand
+                  </button>
+                </div>
+
+                {brands.length === 0 ? (
+                  <div className="bg-[#fafafc] rounded-2xl border border-[#e5e5ea] p-8 text-center space-y-2.5">
+                    <div className="size-10 rounded-xl bg-white border border-[#e5e5ea] text-[#4b4b50] flex items-center justify-center mx-auto">
+                      <Building className="size-5" />
+                    </div>
+                    <p className="text-[15px] font-semibold text-[#1d1d1f]">No client brands saved yet</p>
+                    <p className="text-[13px] text-[#6e6e73] max-w-sm mx-auto">
+                      Store brand names, billing addresses, and GSTIN/PAN once to auto-fill future invoices.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingBrand({ name: "", address: "", gstin: "", pan: "", contact: "", email: "" });
+                        setIsBrandModalOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[#1d1d1f] hover:bg-[#333336] text-white text-[13px] font-medium px-5 py-2 transition-colors cursor-pointer"
+                    >
+                      <Plus className="size-3.5" /> Add First Brand
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    {/* Mobile Grouped List */}
+                    <div className="sm:hidden bg-white rounded-2xl border border-[#e5e5ea] divide-y divide-[#e5e5ea] overflow-hidden">
+                      {brands.map((b, i) => (
+                        <div key={b.id || i} className="p-4 flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span className="size-9 rounded-xl bg-[#1d1d1f] text-white text-[13px] font-semibold flex items-center justify-center shrink-0">
+                              {(b.name || "?").charAt(0).toUpperCase()}
+                            </span>
+                            <div className="min-w-0">
+                              <p className="text-[15px] font-semibold text-[#1d1d1f] truncate">{b.name}</p>
+                              <p className="text-[12px] text-[#6e6e73] truncate">
+                                {b.address || "No billing address"}
+                              </p>
+                              {(b.gstin || b.pan) && (
+                                <p className="text-[11px] font-medium text-[#047857] mt-0.5">
+                                  Tax ID attached
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingBrand(b);
+                              setIsBrandModalOpen(true);
+                            }}
+                            className="h-8 px-3.5 rounded-full border border-[#d2d2d7] bg-[#fafafc] hover:bg-[#f0f0f3] text-[12px] font-medium text-[#1d1d1f] shrink-0 cursor-pointer"
+                          >
+                            Edit
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Desktop Editorial Grid */}
+                    <div className="hidden sm:grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                      {brands.map((b, i) => (
+                        <motion.div
+                          key={b.id || i}
+                          initial={{ opacity: 0, y: 10 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ delay: Math.min(i * 0.03, 0.2), duration: 0.25 }}
+                          className="bg-[#fafafc] hover:bg-white rounded-2xl border border-[#e5e5ea] hover:border-[#d2d2d7] hover:shadow-[0_8px_24px_-10px_rgba(0,0,0,0.08)] p-5 flex flex-col justify-between gap-4 transition-all"
+                        >
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <span className="size-10 rounded-xl bg-[#1d1d1f] text-white text-[14px] font-semibold flex items-center justify-center shrink-0">
+                                {(b.name || "?").charAt(0).toUpperCase()}
+                              </span>
+                              <div className="min-w-0">
+                                <h3 className="text-[15px] font-semibold text-[#1d1d1f] truncate">{b.name}</h3>
+                                <p className="text-[12px] text-[#6e6e73] truncate mt-0.5">
+                                  {b.address || "No billing address saved"}
+                                </p>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingBrand(b);
+                                setIsBrandModalOpen(true);
+                              }}
+                              className="size-8 rounded-full border border-[#e5e5ea] bg-white hover:bg-[#f5f5f7] text-[#6e6e73] hover:text-[#1d1d1f] inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                              title="Edit brand"
+                            >
+                              <Edit3 className="size-3.5" />
+                            </button>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 pt-3 border-t border-[#e5e5ea] text-[12px]">
+                            <span className="text-[#6e6e73] truncate">
+                              {b.email || b.contact || "No contact details"}
+                            </span>
+                            {(b.gstin || b.pan) ? (
+                              <span className="inline-flex items-center gap-1 text-[#047857] font-medium shrink-0">
+                                <Check className="size-3" /> Tax ID
+                              </span>
+                            ) : (
+                              <span className="text-[#86868b] shrink-0">No Tax ID</span>
+                            )}
+                          </div>
+                        </motion.div>
+                      ))}
+                    </div>
+                  </>
+                )}
+
+                <p className="text-[12px] text-[#6e6e73]">
+                  Save brand addresses and GSTIN/PAN details here so every future invoice auto-fills the “Bill To” block.
+                </p>
+              </div>
+            </motion.section>
+          </>
+        )}
         <Footer />
       </main>
 
-      {/* ————— NEW INVOICE WIZARD ————— */}
+      {/* ————— NEW INVOICE WIZARD (Apple Settings Style) ————— */}
       <AnimatePresence>
         {isWizardOpen && (
           <motion.div
@@ -765,400 +1154,774 @@ export default function InvoiceGeneratorDashboard() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
-            className="fixed inset-0 z-50 bg-[var(--apple-ink)]/70 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4 pb-20 sm:pb-4"
+            className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4 pb-20 sm:pb-4"
           >
             <motion.div
-              initial={{ opacity: 0, y: 40 }}
+              initial={{ opacity: 0, y: 36 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 30 }}
-              transition={{ type: "spring", stiffness: 340, damping: 32 }}
-              className="bg-white w-full h-auto max-h-[82dvh] sm:max-h-[90vh] max-w-2xl rounded-t-2xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+              exit={{ opacity: 0, y: 24 }}
+              transition={{ type: "spring", stiffness: 360, damping: 32 }}
+              className="bg-[#f5f5f7] w-full h-auto max-h-[85dvh] sm:max-h-[90vh] max-w-2xl rounded-t-3xl sm:rounded-3xl shadow-2xl border border-[#e5e5ea] flex flex-col overflow-hidden"
             >
-              {/* Header with step progress */}
-              <div className="p-4 sm:p-6 pb-0 sm:pb-0 border-b border-[var(--apple-hairline)]">
-                <div className="flex items-center justify-between">
+              {/* Sticky Apple Settings Modal Header */}
+              <div className="bg-white/95 backdrop-blur-md px-5 sm:px-6 pt-5 pb-4 border-b border-[#e5e5ea] shrink-0">
+                <div className="flex items-start justify-between gap-3">
                   <div>
-                    <h3 className="font-bold text-xl text-zinc-950 tracking-tight">New Invoice</h3>
-                    <p className="font-semibold tracking-tight text-sm text-zinc-400 mt-0.5">
-                      {wizardStep === 1 ? "who's paying, and for what" : "name your price"}
+                    <h3 className="text-[20px] font-semibold text-[#1d1d1f] tracking-tight leading-tight">
+                      New Invoice
+                    </h3>
+                    <p className="text-[13px] text-[#6e6e73] mt-0.5">
+                      {wizardStep === 1
+                        ? "Step 1 of 2 · Select who you are billing and campaign details"
+                        : "Step 2 of 2 · Choose template, payout bank, and line-item rates"}
                     </p>
                   </div>
-                  <Button variant="ghost" size="icon" onClick={() => setIsWizardOpen(false)} className="rounded-full text-zinc-500 hover:bg-[var(--apple-surface-alt)] cursor-pointer"><X className="size-5" /></Button>
+                  <button
+                    type="button"
+                    onClick={() => setIsWizardOpen(false)}
+                    aria-label="Close new invoice wizard"
+                    className="size-8 rounded-full bg-[#f5f5f7] hover:bg-[#e5e5ea] text-[#1d1d1f] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                  >
+                    <X className="size-4" />
+                  </button>
                 </div>
-                {/* Progress rail */}
-                <div className="flex gap-1.5 mt-4 mb-4">
-                  <div className="h-1 flex-1 rounded-full overflow-hidden bg-[var(--apple-surface-alt)]">
-                    <motion.div className="h-full rounded-full" style={{ backgroundColor: MONEY }} initial={false} animate={{ width: "100%" }} />
-                  </div>
-                  <div className="h-1 flex-1 rounded-full overflow-hidden bg-[var(--apple-surface-alt)]">
-                    <motion.div className="h-full rounded-full" style={{ backgroundColor: MONEY }} initial={false} animate={{ width: wizardStep === 2 ? "100%" : "0%" }} transition={{ duration: 0.35, ease: "easeOut" }} />
-                  </div>
+
+                {/* iOS Segmented Control */}
+                <div className="mt-4 bg-[#e5e5ea]/80 p-1 rounded-xl grid grid-cols-2 gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setWizardStep(1)}
+                    className={`py-1.5 px-3 rounded-[9px] text-[13px] font-medium transition-all cursor-pointer ${
+                      wizardStep === 1
+                        ? "bg-white text-[#1d1d1f] shadow-sm"
+                        : "text-[#6e6e73] hover:text-[#1d1d1f]"
+                    }`}
+                  >
+                    1. Client &amp; Deal
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!formData.brandName) {
+                        toast.error("Select a brand first to proceed to pricing.");
+                        return;
+                      }
+                      setWizardStep(2);
+                    }}
+                    className={`py-1.5 px-3 rounded-[9px] text-[13px] font-medium transition-all ${
+                      wizardStep === 2
+                        ? "bg-white text-[#1d1d1f] shadow-sm cursor-pointer"
+                        : formData.brandName
+                        ? "text-[#6e6e73] hover:text-[#1d1d1f] cursor-pointer"
+                        : "text-[#8e8e93] cursor-not-allowed"
+                    }`}
+                  >
+                    2. Pricing &amp; Payout
+                  </button>
                 </div>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-4 sm:p-6 custom-scrollbar bg-white">
-
+              {/* Scrollable Grouped Settings Body */}
+              <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 space-y-6 bg-[#f5f5f7] custom-scrollbar">
                 <AnimatePresence mode="wait" initial={false}>
-                  {/* STEP 1: Campaign Details */}
+                  {/* STEP 1: Client, Campaign & Deliverables */}
                   {wizardStep === 1 && (
                     <motion.div
                       key="step1"
-                      initial={{ opacity: 0, x: -16 }}
+                      initial={{ opacity: 0, x: -12 }}
                       animate={{ opacity: 1, x: 0 }}
-                      exit={{ opacity: 0, x: -16 }}
-                      transition={{ duration: 0.2 }}
-                      className="space-y-5 sm:space-y-6"
+                      exit={{ opacity: 0, x: -12 }}
+                      transition={{ duration: 0.18 }}
+                      className="space-y-6"
                     >
-                      <div className="space-y-3 sm:space-y-4">
-                        <div className="flex items-center justify-between">
-                          <h4 className="text-sm font-bold text-zinc-900 flex items-center gap-2">
-                            <span className="size-6 rounded-lg flex items-center justify-center text-white" style={{ backgroundColor: INK }}><Building className="size-3.5" /></span>
-                            Client Information
+                      {/* Section 1: Client / Bill To */}
+                      <section>
+                        <div className="flex items-center justify-between px-1 mb-2">
+                          <h4 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[#6e6e73]">
+                            Client · Bill To
                           </h4>
-                          {isBrandSearchOpen ? (
-                            <div className="flex items-center gap-2 relative w-32 sm:w-48">
-                              <Input
-                                autoFocus
-                                placeholder="Search..."
-                                className="h-8 text-xs pr-8 rounded-lg border-[var(--apple-hairline)]"
-                                value={brandSearchQuery}
-                                onChange={(e) => setBrandSearchQuery(e.target.value)}
-                              />
-                              <button onClick={() => { setIsBrandSearchOpen(false); setBrandSearchQuery(""); }} className="absolute right-2 top-2 text-zinc-400 hover:text-zinc-600 cursor-pointer">
-                                <X className="size-3.5" />
+                          <div className="flex items-center gap-3">
+                            {brands.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (isBrandSearchOpen) setBrandSearchQuery("");
+                                  setIsBrandSearchOpen(!isBrandSearchOpen);
+                                }}
+                                className="inline-flex items-center gap-1 text-[12px] font-medium text-[#1d1d1f] hover:text-[#4b4b50] hover:underline cursor-pointer"
+                              >
+                                <Search className="size-3.5" />
+                                {isBrandSearchOpen ? "Hide Search" : "Search"}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingBrand({ name: "", address: "", gstin: "", pan: "", contact: "", email: "" });
+                                setIsBrandModalOpen(true);
+                              }}
+                              className="inline-flex items-center gap-1 text-[12px] font-medium text-[#1d1d1f] hover:text-[#4b4b50] hover:underline cursor-pointer"
+                            >
+                              <Plus className="size-3.5" /> Add Brand
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="bg-white rounded-2xl border border-[#e5e5ea] divide-y divide-[#e5e5ea] overflow-hidden shadow-[0_6px_20px_-14px_rgba(0,0,0,0.08)]">
+                          {isBrandSearchOpen && (
+                            <div className="p-3 bg-[#fafafc]">
+                              <div className="relative">
+                                <Search className="size-3.5 text-[#86868b] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                <input
+                                  autoFocus
+                                  type="text"
+                                  placeholder="Filter saved brands by name..."
+                                  value={brandSearchQuery}
+                                  onChange={(e) => setBrandSearchQuery(e.target.value)}
+                                  className="w-full h-9 pl-8 pr-8 rounded-xl border border-[#d2d2d7] bg-white text-[13px] text-[#1d1d1f] placeholder:text-[#86868b] focus:outline-none focus:border-[#1d1d1f] focus:ring-2 focus:ring-[#1d1d1f]/12"
+                                />
+                                {brandSearchQuery && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setBrandSearchQuery("")}
+                                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#86868b] hover:text-[#1d1d1f] cursor-pointer"
+                                  >
+                                    <X className="size-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          )}
+
+                          {brands.length === 0 ? (
+                            <div className="p-6 text-center space-y-2.5">
+                              <div className="size-10 rounded-xl bg-[#f5f5f7] text-[#6e6e73] flex items-center justify-center mx-auto">
+                                <Building className="size-5" />
+                              </div>
+                              <p className="text-[14px] font-medium text-[#1d1d1f]">No brands saved yet</p>
+                              <p className="text-[12px] text-[#6e6e73] max-w-xs mx-auto">
+                                Save your first client brand so their billing address and tax details fill automatically.
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingBrand({ name: "", address: "", gstin: "", pan: "", contact: "", email: "" });
+                                  setIsBrandModalOpen(true);
+                                }}
+                                className="inline-flex items-center gap-1.5 rounded-full bg-[#1d1d1f] hover:bg-[#333336] text-white text-[13px] font-medium px-4 py-1.5 transition-colors cursor-pointer"
+                              >
+                                <Plus className="size-3.5" /> Add Brand
                               </button>
                             </div>
                           ) : (
-                            <button onClick={() => setIsBrandSearchOpen(true)} className="p-1.5 text-zinc-400 hover:bg-[var(--apple-surface-alt)] rounded-full transition-colors cursor-pointer" aria-label="Search brands">
-                              <Search className="size-4" />
-                            </button>
-                          )}
-                        </div>
-
-                        {brands.length === 0 ? (
-                          <div className="p-4 border border-dashed border-[var(--apple-hairline)] rounded-xl text-center text-sm text-zinc-500 bg-white">
-                            No saved brands found. You can add them from the Dashboard.
-                          </div>
-                        ) : (
-                          <div className="flex overflow-x-auto gap-3 pb-2 snap-x snap-mandatory scrollbar-hide -mx-4 px-4 sm:mx-0 sm:px-0">
-                            {brands
-                              .filter(b => b.name.toLowerCase().includes(brandSearchQuery.toLowerCase()))
-                              .map(b => {
-                                const isSelected = formData.brandName === b.name;
-                                return (
-                                  <button
-                                    key={b.id}
-                                    onClick={() => {
-                                      setFormData({...formData, brandName: b.name, billingAddress: b.address || "", gstin: b.gstin || "", pan: b.pan || "", contact: b.contact || "", brandEmail: b.email || ""});
-                                    }}
-                                    className={`snap-start shrink-0 w-40 sm:w-48 text-left p-3 rounded-xl border-2 transition-all duration-200 cursor-pointer relative ${isSelected ? 'bg-white shadow-md' : 'bg-white border-[var(--apple-hairline)] hover:border-[var(--apple-ink)]/30 shadow-sm'}`}
-                                    style={isSelected ? { borderColor: MONEY } : undefined}
-                                  >
-                                    {isSelected && (
-                                      <span className="absolute -top-2 -right-2 size-5 rounded-full flex items-center justify-center text-white shadow-sm" style={{ backgroundColor: MONEY }}>
-                                        <Check className="size-3" />
+                            <div className="max-h-56 overflow-y-auto divide-y divide-[#e5e5ea] custom-scrollbar">
+                              {brands
+                                .filter((b) => b.name.toLowerCase().includes(brandSearchQuery.toLowerCase()))
+                                .map((b) => {
+                                  const isSelected = formData.brandName === b.name;
+                                  return (
+                                    <button
+                                      key={b.id}
+                                      type="button"
+                                      onClick={() => {
+                                        setFormData({
+                                          ...formData,
+                                          brandName: b.name,
+                                          billingAddress: b.address || "",
+                                          gstin: b.gstin || "",
+                                          pan: b.pan || "",
+                                          contact: b.contact || "",
+                                          brandEmail: b.email || "",
+                                        });
+                                      }}
+                                      className={`w-full px-4 py-3 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
+                                        isSelected ? "bg-[#f5f5f7]" : "hover:bg-[#fafafa]"
+                                      }`}
+                                    >
+                                      <div className="flex items-center gap-3 min-w-0">
+                                        <span
+                                          className={`size-8 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                                            isSelected
+                                              ? "bg-[#1d1d1f] text-white"
+                                              : "bg-[#f5f5f7] text-[#6e6e73]"
+                                          }`}
+                                        >
+                                          <Building className="size-4" />
+                                        </span>
+                                        <div className="min-w-0">
+                                          <p className="text-[14px] font-semibold text-[#1d1d1f] truncate">{b.name}</p>
+                                          <p className="text-[12px] text-[#6e6e73] truncate">
+                                            {b.address || "No billing address saved"}
+                                            {b.gstin ? ` · GSTIN ${b.gstin}` : ""}
+                                          </p>
+                                        </div>
+                                      </div>
+                                      <span
+                                        className={`size-5 rounded-full flex items-center justify-center shrink-0 border transition-all ${
+                                          isSelected
+                                            ? "bg-[#1d1d1f] border-[#1d1d1f] text-white"
+                                            : "border-[#d2d2d7] bg-white"
+                                        }`}
+                                      >
+                                        {isSelected && <Check className="size-3" />}
                                       </span>
-                                    )}
-                                    <h5 className="font-bold text-sm truncate text-zinc-950">{b.name}</h5>
-                                    <p className="text-[10px] mt-1 truncate text-zinc-500">{b.address || 'No Address'}</p>
-                                  </button>
-                                );
-                            })}
-                            {brands.filter(b => b.name.toLowerCase().includes(brandSearchQuery.toLowerCase())).length === 0 && (
-                              <div className="text-xs text-zinc-500 italic p-2">No brands match your search.</div>
-                            )}
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="space-y-3 sm:space-y-4">
-                        <h4 className="text-sm font-bold text-zinc-900 flex items-center gap-2">
-                          <span className="size-6 rounded-lg flex items-center justify-center text-white" style={{ backgroundColor: INK }}><Megaphone className="size-3.5" /></span>
-                          Campaign Specifics
-                        </h4>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
-                          <div>
-                            <label className="text-xs font-semibold text-zinc-600 mb-1.5 block">Campaign Name <span className="text-zinc-400 font-normal ml-1">(Optional)</span></label>
-                            <Input placeholder="Summer Sale 2026" className={inputCls} value={formData.campaignName} onChange={(e) => setFormData({...formData, campaignName: e.target.value})} />
-                          </div>
-                          <div>
-                            <label className="text-xs font-semibold text-zinc-600 mb-1.5 block">Live Date <span className="text-red-500">*</span></label>
-                            <div className="relative">
-                              <Input type="date" className={`${inputCls} pr-10`} value={formData.liveDate} onChange={(e) => setFormData({...formData, liveDate: e.target.value})} />
-                              <Calendar className="absolute right-3 top-1/2 -translate-y-1/2 size-4 text-zinc-500 pointer-events-none" />
+                                    </button>
+                                  );
+                                })}
+                              {brands.filter((b) => b.name.toLowerCase().includes(brandSearchQuery.toLowerCase())).length === 0 && (
+                                <p className="px-4 py-4 text-[13px] text-[#6e6e73] text-center">
+                                  No saved brands match &ldquo;{brandSearchQuery}&rdquo;.
+                                </p>
+                              )}
                             </div>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="space-y-3 sm:space-y-4">
-                        <h4 className="text-sm font-bold text-zinc-900 flex items-center gap-2">
-                          <span className="size-6 rounded-lg flex items-center justify-center text-white" style={{ backgroundColor: INK }}><List className="size-3.5" /></span>
-                          Deliverables
-                        </h4>
-
-                        {selectedDeliverables.length > 0 && (
-                          <div className="mb-4">
-                            <span className="text-xs font-semibold text-zinc-500 mb-2 block">Selected ({selectedDeliverables.length}/5)</span>
-                            <div className="flex flex-wrap gap-2">
-                              <AnimatePresence>
-                                {selectedDeliverables.map(deliv => (
-                                  <motion.button
-                                    key={deliv}
-                                    initial={{ opacity: 0, scale: 0.8 }}
-                                    animate={{ opacity: 1, scale: 1 }}
-                                    exit={{ opacity: 0, scale: 0.8 }}
-                                    transition={{ type: "spring", stiffness: 500, damping: 28 }}
-                                    onClick={() => toggleDeliverable(deliv)}
-                                    className="px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-bold text-white shadow-sm flex items-center group cursor-pointer"
-                                    style={{ backgroundColor: MONEY }}
-                                  >
-                                    {deliv} <X className="size-3 ml-1.5 opacity-70 group-hover:opacity-100 transition-opacity" />
-                                  </motion.button>
-                                ))}
-                              </AnimatePresence>
-                            </div>
-                          </div>
-                        )}
-
-                        <div className="flex flex-wrap gap-2">
-                          {DELIVERABLE_OPTIONS.filter(opt => opt !== "Other").map(opt => (
-                            <button
-                              key={opt}
-                              onClick={() => toggleDeliverable(opt)}
-                              className={`px-3 py-1.5 rounded-full text-[11px] font-semibold border transition-all duration-200 cursor-pointer active:scale-95 ${selectedDeliverables.includes(opt) ? 'text-white shadow-sm' : 'bg-white text-zinc-700 border-[var(--apple-hairline)] hover:border-[var(--apple-ink)]/40'}`}
-                              style={selectedDeliverables.includes(opt) ? { backgroundColor: MONEY, borderColor: MONEY } : undefined}
-                            >
-                              {selectedDeliverables.includes(opt) ? <Check className="size-3 inline mr-1" /> : <Plus className="size-3 inline mr-1" />}
-                              {opt}
-                            </button>
-                          ))}
-                          <button
-                            onClick={() => setShowOtherDeliverableInput(!showOtherDeliverableInput)}
-                            className={`px-3 py-1.5 rounded-full text-[11px] font-semibold border transition-all duration-200 cursor-pointer active:scale-95 ${showOtherDeliverableInput ? 'bg-[var(--apple-surface-alt)] text-zinc-900 border-[var(--apple-hairline)]' : 'bg-white text-zinc-700 border-[var(--apple-hairline)] hover:border-[var(--apple-ink)]/40'}`}
-                          >
-                            {showOtherDeliverableInput ? <X className="size-3 inline mr-1" /> : <Plus className="size-3 inline mr-1" />}
-                            Other
-                          </button>
-                        </div>
-                        <AnimatePresence>
-                          {showOtherDeliverableInput && (
-                            <motion.div
-                              initial={{ opacity: 0, height: 0 }}
-                              animate={{ opacity: 1, height: "auto" }}
-                              exit={{ opacity: 0, height: 0 }}
-                              transition={{ duration: 0.2 }}
-                            >
-                              <Input
-                                placeholder="Specify other deliverable and press Enter..."
-                                className={`${inputCls} mt-1 text-sm`}
-                                value={otherDeliverable}
-                                onChange={(e) => setOtherDeliverable(e.target.value)}
-                                onKeyDown={handleAddCustomDeliverable}
-                                autoFocus
-                              />
-                            </motion.div>
                           )}
-                        </AnimatePresence>
-                      </div>
+                        </div>
+                        <p className="text-[12px] text-[#6e6e73] px-1 mt-2 leading-relaxed">
+                          Choose who is paying for this invoice. Selecting a brand auto-fills their billing address, email, PAN, and GSTIN onto the PDF.
+                        </p>
+                      </section>
 
+                      {/* Section 2: Campaign Details */}
+                      <section>
+                        <h4 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[#6e6e73] px-1 mb-2">
+                          Campaign Details
+                        </h4>
+                        <div className="bg-white rounded-2xl border border-[#e5e5ea] divide-y divide-[#e5e5ea] overflow-hidden shadow-[0_6px_20px_-14px_rgba(0,0,0,0.08)]">
+                          <div className="p-4 space-y-1.5">
+                            <label className="text-[13px] font-medium text-[#1d1d1f] flex items-center gap-1.5">
+                              <Megaphone className="size-3.5 text-[#1d1d1f]" />
+                              Campaign Name <span className="text-[#86868b] font-normal">(Optional)</span>
+                            </label>
+                            <Input
+                              placeholder="e.g. Summer Launch 2026"
+                              className="h-10 rounded-xl border-[#d2d2d7] bg-white text-[14px] text-[#1d1d1f] placeholder:text-[#86868b] focus-visible:border-[#1d1d1f] focus-visible:ring-[#1d1d1f]/15"
+                              value={formData.campaignName}
+                              onChange={(e) => setFormData({ ...formData, campaignName: e.target.value })}
+                            />
+                            <p className="text-[12px] text-[#6e6e73]">
+                              Identifies this sponsorship on your invoice and dashboard so you can track it later.
+                            </p>
+                          </div>
+
+                          <div className="p-4 space-y-1.5">
+                            <label className="text-[13px] font-medium text-[#1d1d1f] flex items-center gap-1.5">
+                              <Calendar className="size-3.5 text-[#1d1d1f]" />
+                              Live / Issue Date <span className="text-red-500">*</span>
+                            </label>
+                            <Input
+                              type="date"
+                              className="h-10 rounded-xl border-[#d2d2d7] bg-white text-[14px] text-[#1d1d1f] focus-visible:border-[#1d1d1f] focus-visible:ring-[#1d1d1f]/15"
+                              value={formData.liveDate}
+                              onChange={(e) => setFormData({ ...formData, liveDate: e.target.value })}
+                            />
+                            <p className="text-[12px] text-[#6e6e73]">
+                              Sets the invoice issue date and marks when the campaign went live.
+                            </p>
+                          </div>
+                        </div>
+                      </section>
+
+                      {/* Section 3: Deliverables */}
+                      <section>
+                        <div className="flex items-center justify-between px-1 mb-2">
+                          <h4 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[#6e6e73]">
+                            Deliverables
+                          </h4>
+                          <span className="text-[11px] font-medium text-[#6e6e73] tabular-nums">
+                            {selectedDeliverables.length}/5 selected
+                          </span>
+                        </div>
+
+                        <div className="bg-white rounded-2xl border border-[#e5e5ea] p-4 space-y-3">
+                          <div className="flex flex-wrap gap-2">
+                            {DELIVERABLE_OPTIONS.filter((opt) => opt !== "Other").map((opt) => {
+                              const active = selectedDeliverables.includes(opt);
+                              return (
+                                <button
+                                  key={opt}
+                                  type="button"
+                                  onClick={() => toggleDeliverable(opt)}
+                                  className={`px-3 py-1.5 rounded-full text-[12px] font-medium border transition-all cursor-pointer active:scale-95 inline-flex items-center gap-1 ${
+                                    active
+                                      ? "bg-[#1d1d1f] text-white border-[#1d1d1f] shadow-xs"
+                                      : "bg-[#f5f5f7] text-[#1d1d1f] border-[#e5e5ea] hover:border-[#1d1d1f]/40"
+                                  }`}
+                                >
+                                  {active ? <Check className="size-3" /> : <Plus className="size-3 text-[#6e6e73]" />}
+                                  {opt}
+                                </button>
+                              );
+                            })}
+                            {selectedDeliverables
+                              .filter((d) => !DELIVERABLE_OPTIONS.includes(d))
+                              .map((customDeliv) => (
+                                <button
+                                  key={customDeliv}
+                                  type="button"
+                                  onClick={() => toggleDeliverable(customDeliv)}
+                                  className="px-3 py-1.5 rounded-full text-[12px] font-medium border bg-[#1d1d1f] text-white border-[#1d1d1f] shadow-xs cursor-pointer inline-flex items-center gap-1"
+                                >
+                                  {customDeliv}
+                                  <X className="size-3 opacity-85" />
+                                </button>
+                              ))}
+                            <button
+                              type="button"
+                              onClick={() => setShowOtherDeliverableInput(!showOtherDeliverableInput)}
+                              className={`px-3 py-1.5 rounded-full text-[12px] font-medium border transition-all cursor-pointer inline-flex items-center gap-1 ${
+                                showOtherDeliverableInput
+                                  ? "bg-[#1d1d1f] text-white border-[#1d1d1f]"
+                                  : "bg-white text-[#1d1d1f] border-[#d2d2d7] hover:bg-[#f5f5f7]"
+                              }`}
+                            >
+                              {showOtherDeliverableInput ? <X className="size-3" /> : <Plus className="size-3" />}
+                              Custom
+                            </button>
+                          </div>
+
+                          <AnimatePresence>
+                            {showOtherDeliverableInput && (
+                              <motion.div
+                                initial={{ opacity: 0, height: 0 }}
+                                animate={{ opacity: 1, height: "auto" }}
+                                exit={{ opacity: 0, height: 0 }}
+                                transition={{ duration: 0.18 }}
+                                className="flex gap-2 pt-1 overflow-hidden"
+                              >
+                                <Input
+                                  placeholder="e.g. LinkedIn Post or Podcast Read"
+                                  className="h-9 rounded-xl border-[#d2d2d7] bg-white text-[13px] text-[#1d1d1f] placeholder:text-[#86868b]"
+                                  value={otherDeliverable}
+                                  onChange={(e) => setOtherDeliverable(e.target.value)}
+                                  onKeyDown={handleAddCustomDeliverable}
+                                  autoFocus
+                                />
+                                <Button
+                                  type="button"
+                                  onClick={() => {
+                                    const trimmed = otherDeliverable.trim();
+                                    if (!trimmed) return;
+                                    if (selectedDeliverables.length >= 5) {
+                                      toast.error("Maximum 5 deliverables allowed.");
+                                      return;
+                                    }
+                                    if (!selectedDeliverables.includes(trimmed)) {
+                                      setSelectedDeliverables([...selectedDeliverables, trimmed]);
+                                    }
+                                    setOtherDeliverable("");
+                                    setShowOtherDeliverableInput(false);
+                                  }}
+                                  className="h-9 rounded-xl bg-[#1d1d1f] hover:bg-[#333336] text-white text-[13px] px-4 shrink-0 cursor-pointer"
+                                >
+                                  Add
+                                </Button>
+                              </motion.div>
+                            )}
+                          </AnimatePresence>
+                        </div>
+                        <p className="text-[12px] text-[#6e6e73] px-1 mt-2 leading-relaxed">
+                          Tap up to 5 deliverable tags to label the scope of work on your invoice summary. Use Custom to add platforms not listed above.
+                        </p>
+                      </section>
                     </motion.div>
                   )}
 
-                  {/* STEP 2: Line Items */}
+                  {/* STEP 2: Template, Payout Bank & Line Items */}
                   {wizardStep === 2 && (
                     <motion.div
                       key="step2"
-                      initial={{ opacity: 0, x: 16 }}
+                      initial={{ opacity: 0, x: 12 }}
                       animate={{ opacity: 1, x: 0 }}
-                      exit={{ opacity: 0, x: 16 }}
-                      transition={{ duration: 0.2 }}
-                      className="space-y-4 sm:space-y-6"
+                      exit={{ opacity: 0, x: 12 }}
+                      transition={{ duration: 0.18 }}
+                      className="space-y-6"
                     >
-                      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-white p-3 sm:p-4 rounded-xl border border-[var(--apple-hairline)] gap-3 mb-4 shadow-sm">
-                        <div className="w-full sm:flex-1 sm:mr-4">
-                          <label className="text-xs font-semibold text-zinc-600 mb-1.5 block">Template</label>
-                          <div className="relative">
-                            <select className={`${selectCls} h-10 pl-4 pr-10 w-full font-semibold`} style={{ color: INK }} value={formData.templateId} onChange={(e) => setFormData({...formData, templateId: parseInt(e.target.value)})}>
-                              {TEMPLATES.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-                            </select>
-                            <ChevronDown className="absolute right-3 top-3 size-4 text-zinc-400 pointer-events-none" />
+                      {/* Section 1: Template & Currency */}
+                      <section>
+                        <h4 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[#6e6e73] px-1 mb-2">
+                          Invoice Style &amp; Currency
+                        </h4>
+                        <div className="bg-white rounded-2xl border border-[#e5e5ea] divide-y divide-[#e5e5ea] overflow-hidden">
+                          <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4">
+                            <div className="min-w-0">
+                              <label className="text-[14px] font-medium text-[#1d1d1f] block">PDF Template</label>
+                              <p className="text-[12px] text-[#6e6e73]">Visual design used when generating your PDF.</p>
+                            </div>
+                            <div className="relative sm:w-52 shrink-0">
+                              <select
+                                className="w-full h-9 pl-3.5 pr-8 rounded-xl border border-[#d2d2d7] bg-[#f5f5f7] text-[13px] font-medium text-[#1d1d1f] outline-none appearance-none focus:border-[#1d1d1f] cursor-pointer"
+                                value={formData.templateId}
+                                onChange={(e) => setFormData({ ...formData, templateId: parseInt(e.target.value) })}
+                              >
+                                {TEMPLATES.map((t) => (
+                                  <option key={t.id} value={t.id}>{t.name}</option>
+                                ))}
+                              </select>
+                              <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 size-4 text-[#86868b] pointer-events-none" />
+                            </div>
+                          </div>
+
+                          <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4">
+                            <div className="min-w-0">
+                              <label className="text-[14px] font-medium text-[#1d1d1f] block">Billing Currency</label>
+                              <p className="text-[12px] text-[#6e6e73]">Currency symbol shown on every rate and the grand total.</p>
+                            </div>
+                            <div className="relative sm:w-52 shrink-0">
+                              <select
+                                className="w-full h-9 pl-3.5 pr-8 rounded-xl border border-[#d2d2d7] bg-[#f5f5f7] text-[13px] font-medium text-[#1d1d1f] outline-none appearance-none focus:border-[#1d1d1f] cursor-pointer"
+                                value={formData.currency}
+                                onChange={(e) => setFormData({ ...formData, currency: e.target.value })}
+                              >
+                                <option value="INR">🇮🇳 INR — Indian Rupee (₹)</option>
+                                <option value="USD">🇺🇸 USD — US Dollar ($)</option>
+                                <option value="EUR">🇪🇺 EUR — Euro (€)</option>
+                                <option value="AED">🇦🇪 AED — UAE Dirham</option>
+                              </select>
+                              <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 size-4 text-[#86868b] pointer-events-none" />
+                            </div>
                           </div>
                         </div>
-                        <div className="w-full sm:w-28 flex-shrink-0 flex items-center justify-between sm:block">
-                          <label className="text-xs font-semibold text-zinc-600 mb-0 sm:mb-1.5 block sm:text-right">Currency</label>
-                          <div className="relative flex sm:justify-end">
-                            <select className="bg-[var(--apple-surface-alt)] hover:bg-[var(--apple-surface-alt)] border border-[var(--apple-hairline)] outline-none rounded-full px-3 py-1.5 text-xs font-bold cursor-pointer appearance-none pr-8 transition-colors text-zinc-800 w-28 text-center shadow-sm" value={formData.currency} onChange={(e) => setFormData({...formData, currency: e.target.value})}>
-                              <option value="INR">🇮🇳 INR</option>
-                              <option value="USD">🇺🇸 USD</option>
-                              <option value="EUR">🇪🇺 EUR</option>
-                              <option value="AED">🇦🇪 AED</option>
-                            </select>
-                            <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 size-3 text-zinc-500 pointer-events-none" />
-                          </div>
-                        </div>
-                      </div>
+                      </section>
 
-                      <div className="space-y-3">
-                        <AnimatePresence initial={false}>
-                          {lineItems.map((item, index) => (
-                            <motion.div
-                              key={index}
-                              layout
-                              initial={{ opacity: 0, y: 12, scale: 0.98 }}
-                              animate={{ opacity: 1, y: 0, scale: 1 }}
-                              exit={{ opacity: 0, scale: 0.96, transition: { duration: 0.15 } }}
-                              transition={{ type: "spring", stiffness: 400, damping: 30 }}
-                              className="p-3 sm:p-4 rounded-xl border border-[var(--apple-hairline)] bg-white shadow-sm space-y-3 relative group"
-                            >
-                              {/* Item number stamp + delete */}
-                              <div className="flex items-center justify-between">
-                                <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md" style={{ backgroundColor: "#1d1d1f10", color: INK }}>
-                                  ITEM {String(index + 1).padStart(2, "0")}
-                                </span>
-                                <Button variant="ghost" size="icon" onClick={() => removeLineItem(index)} className="size-7 rounded-md text-red-500 hover:bg-red-50 hover:text-red-600 cursor-pointer"><Trash2 className="size-3.5" /></Button>
-                              </div>
+                      {/* Section 2: Payout Bank Account */}
+                      {(() => {
+                        const savedBanks: PaymentMethod[] = extractPaymentMethods(creatorSettings);
+                        const activeBankId =
+                          selectedPaymentId ||
+                          savedBanks.find((b) => b.isDefault)?.id ||
+                          savedBanks[0]?.id ||
+                          "";
+                        const activeBank = savedBanks.find((b) => b.id === activeBankId) || savedBanks[0];
+                        return (
+                          <section>
+                            <div className="flex items-center justify-between px-1 mb-2">
+                              <h4 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[#6e6e73]">
+                                Payout Bank Account
+                              </h4>
+                              <Link
+                                href="/apps/invoice-generator/creator-details"
+                                className="text-[12px] font-medium text-[#1d1d1f] hover:text-[#4b4b50] hover:underline"
+                              >
+                                Manage Banks
+                              </Link>
+                            </div>
 
-                              {/* Row 1: Type & Name side by side */}
-                              <div className="flex flex-col sm:flex-row gap-2">
-                                {/* Type */}
-                                <div className="relative shrink-0 w-full sm:w-36">
-                                  <select
-                                    className="w-full h-10 pl-3 pr-8 rounded-xl border border-[var(--apple-hairline)] bg-white text-zinc-900 text-sm font-semibold outline-none appearance-none focus:border-[var(--apple-ink)] transition-all shadow-sm cursor-pointer"
-                                    value={item.type}
-                                    onChange={(e) => updateLineItem(index, "type", e.target.value)}
-                                  >
-                                    {ITEM_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
-                                  </select>
-                                  <ChevronDown className="absolute right-2.5 top-3 size-4 text-zinc-500 pointer-events-none" />
-                                </div>
-
-                                {/* Name */}
-                                <div className="flex-1 min-w-0">
-                                  {item.type === "Ad Rights" ? (
-                                    <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-xl border h-10 px-2 shadow-sm" style={{ backgroundColor: "#0066cc08", borderColor: "#0066cc30" }}>
-                                      <div className="relative">
-                                        <select
-                                          className="h-7 pl-1.5 pr-5 rounded-md border-none bg-white/80 text-xs font-semibold outline-none appearance-none cursor-pointer hover:bg-white transition-colors text-center w-[60px]"
-                                          style={{ color: MONEY }}
-                                          value={item.adRightsFrom || ""}
-                                          onChange={(e) => updateLineItem(index, "adRightsFrom", e.target.value)}
-                                        >
-                                          <option value="" disabled>Mon</option>
-                                          {MONTHS.map(m => <option key={m} value={m}>{m}</option>)}
-                                        </select>
-                                        <ChevronDown className="absolute right-1 top-2 size-3 pointer-events-none" style={{ color: "#0066cc70" }} />
-                                      </div>
-                                      <span className="font-bold text-xs" style={{ color: "#0066cc50" }}>–</span>
-                                      <div className="relative">
-                                        <select
-                                          className="h-7 pl-1.5 pr-5 rounded-md border-none bg-white/80 text-xs font-semibold outline-none appearance-none cursor-pointer hover:bg-white transition-colors text-center w-[60px]"
-                                          style={{ color: MONEY }}
-                                          value={item.adRightsTo || ""}
-                                          onChange={(e) => updateLineItem(index, "adRightsTo", e.target.value)}
-                                        >
-                                          <option value="" disabled>Mon</option>
-                                          {MONTHS.map(m => <option key={m} value={m}>{m}</option>)}
-                                        </select>
-                                        <ChevronDown className="absolute right-1 top-2 size-3 pointer-events-none" style={{ color: "#0066cc70" }} />
-                                      </div>
-                                      <div className="relative ml-auto">
-                                        <select
-                                          className="h-7 pl-1.5 pr-5 rounded-md border-none bg-white/80 text-xs font-semibold outline-none appearance-none cursor-pointer hover:bg-white transition-colors text-center w-[58px]"
-                                          style={{ color: MONEY }}
-                                          value={item.adRightsYear || new Date().getFullYear().toString()}
-                                          onChange={(e) => updateLineItem(index, "adRightsYear", e.target.value)}
-                                        >
-                                          {Array.from({length: 21}, (_, i) => (new Date().getFullYear() + i).toString()).map(y => <option key={y} value={y}>{y}</option>)}
-                                        </select>
-                                        <ChevronDown className="absolute right-1 top-2 size-3 pointer-events-none" style={{ color: "#0066cc70" }} />
-                                      </div>
-                                    </div>
-                                  ) : (
-                                    <Input
-                                      value={item.name}
-                                      onChange={(e) => updateLineItem(index, "name", e.target.value)}
-                                      disabled={item.type !== "Others"}
-                                      placeholder="Item description..."
-                                      className="h-10 w-full rounded-xl border-[var(--apple-hairline)] text-sm bg-white text-zinc-900 placeholder:text-zinc-400 disabled:bg-white disabled:text-zinc-500 shadow-sm focus-visible:ring-[var(--apple-blue)]/25"
-                                    />
-                                  )}
-                                </div>
-                              </div>
-
-                              {/* Row 2: Qty and Price side by side, aligned to the right */}
-                              <div className="flex justify-end gap-2 mt-2 pt-2 border-t border-[var(--apple-surface-alt)]">
-                                {/* Quantity */}
-                                <div className="flex items-center gap-1.5 bg-white rounded-full px-2 py-1 border border-[var(--apple-hairline)]">
-                                  <span className="text-[11px] font-semibold text-zinc-500 uppercase tracking-wider ml-1">Qty</span>
+                            <div className="bg-white rounded-2xl border border-[#e5e5ea] p-4 space-y-3 shadow-[0_6px_20px_-14px_rgba(0,0,0,0.08)]">
+                              {savedBanks.length > 0 ? (
+                                <>
                                   <div className="relative">
-                                    <select className="h-7 pl-2 pr-6 rounded-full border-none bg-white text-zinc-900 text-xs outline-none appearance-none font-bold shadow-sm cursor-pointer hover:bg-[var(--apple-surface-alt)] transition-colors" value={item.quantity || 1} onChange={(e) => updateLineItem(index, "quantity", parseInt(e.target.value) || 1)}>
-                                      {[1,2,3,4,5,6,7,8,9,10,15,20].map(n => <option key={n} value={n}>{n}</option>)}
+                                    <select
+                                      className="w-full h-10 pl-3.5 pr-9 rounded-xl border border-[#d2d2d7] bg-white text-[14px] font-medium text-[#1d1d1f] outline-none appearance-none focus:border-[#1d1d1f] cursor-pointer"
+                                      value={activeBankId}
+                                      onChange={(e) => setSelectedPaymentId(e.target.value)}
+                                    >
+                                      {savedBanks.map((bank) => (
+                                        <option key={bank.id} value={bank.id}>
+                                          {bank.bankName} · {maskAccountNumber(bank.accountNumber)} ({bank.accountType})
+                                          {bank.isDefault ? " — Default" : ""}
+                                        </option>
+                                      ))}
                                     </select>
-                                    <ChevronDown className="absolute right-1.5 top-1/2 -translate-y-1/2 size-3 text-zinc-400 pointer-events-none" />
+                                    <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 size-4 text-[#86868b] pointer-events-none" />
                                   </div>
+                                  {activeBank && (
+                                    <div className="rounded-xl bg-[#f5f5f7] border border-[#e5e5ea] px-3.5 py-2.5 flex items-center justify-between gap-2 text-[12px]">
+                                      <div className="flex items-center gap-2.5 min-w-0">
+                                        <Landmark className="size-4 text-[#047857] shrink-0" />
+                                        <div className="min-w-0">
+                                          <p className="font-medium text-[#1d1d1f] truncate">
+                                            {activeBank.bankName} · {maskAccountNumber(activeBank.accountNumber)}
+                                          </p>
+                                          <p className="text-[#6e6e73] truncate">
+                                            {activeBank.holderName || "Creator"} · IFSC {activeBank.ifscCode || "—"}
+                                          </p>
+                                        </div>
+                                      </div>
+                                      {activeBank.isDefault && (
+                                        <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#ecfdf5] text-[#047857] border border-[#047857]/15 shrink-0">
+                                          Default
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
+                                </>
+                              ) : (
+                                <div className="text-[13px] text-[#6e6e73] flex items-center justify-between gap-2">
+                                  <span>No payout bank accounts saved yet.</span>
+                                  <Link
+                                    href="/apps/invoice-generator/creator-details"
+                                    className="text-[#1d1d1f] font-medium hover:underline shrink-0"
+                                  >
+                                    Add Bank Account
+                                  </Link>
                                 </div>
+                              )}
+                            </div>
+                            <p className="text-[12px] text-[#6e6e73] px-1 mt-2 leading-relaxed">
+                              Choose which Bank Name, Account Number, and IFSC code will appear inside the payment box on this invoice.
+                            </p>
+                          </section>
+                        );
+                      })()}
 
-                                {/* Price */}
-                                <div className="flex items-center border rounded-full px-3 h-9 bg-white w-28 sm:w-32 shadow-sm focus-within:ring-2 focus-within:ring-[var(--apple-blue)]/25 transition-all" style={{ borderColor: "#0066cc40" }}>
-                                  <span className="text-sm font-bold mr-1.5" style={{ color: MONEY }}>{getCurrencySymbol(formData.currency)}</span>
-                                  <Input
-                                    type="number"
-                                    inputMode="decimal"
-                                    placeholder="0.00"
-                                    value={item.price || ''}
-                                    onChange={(e) => updateLineItem(index, "price", parseFloat(e.target.value) || 0)}
-                                    className="h-full bg-transparent border-none px-0 text-sm font-bold text-zinc-900 placeholder:text-zinc-400 shadow-none focus-visible:ring-0 [-moz-appearance:_textfield] [&::-webkit-inner-spin-button]:m-0 tabular-nums"
-                                  />
-                                </div>
-                              </div>
-                            </motion.div>
-                          ))}
-                        </AnimatePresence>
-
-                        <Button variant="outline" onClick={addLineItem} className="w-full border-dashed border-[var(--apple-hairline)] bg-white text-zinc-700 hover:border-[var(--apple-ink)]/40 hover:bg-white rounded-xl h-11 cursor-pointer transition-colors">
-                          <Plus className="size-4 mr-2" /> Add Another Item
-                        </Button>
-
-                        {/* Running total — the money moment */}
-                        <div className="flex items-center justify-between rounded-xl px-4 py-3 mt-2" style={{ backgroundColor: INK }}>
-                          <span className="text-xs font-bold uppercase tracking-wider text-white/60">Invoice total</span>
-                          <span className="text-lg font-bold text-white tabular-nums">
-                            {getCurrencySymbol(formData.currency)}{lineItems.reduce((sum, it) => sum + (it.price || 0) * (it.quantity || 1), 0).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                      {/* Section 3: Line Items */}
+                      <section>
+                        <div className="flex items-center justify-between px-1 mb-2">
+                          <h4 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[#6e6e73]">
+                            Line Items &amp; Pricing
+                          </h4>
+                          <span className="text-[11px] font-medium text-[#6e6e73] tabular-nums">
+                            {lineItems.length} {lineItems.length === 1 ? "item" : "items"}
                           </span>
                         </div>
+
+                        <div className="space-y-3">
+                          <AnimatePresence initial={false}>
+                            {lineItems.map((item, index) => {
+                              const rowSubtotal = (item.price || 0) * (item.quantity || 1);
+                              return (
+                                <motion.div
+                                  key={index}
+                                  layout
+                                  initial={{ opacity: 0, y: 10 }}
+                                  animate={{ opacity: 1, y: 0 }}
+                                  exit={{ opacity: 0, scale: 0.97, transition: { duration: 0.14 } }}
+                                  transition={{ type: "spring", stiffness: 380, damping: 30 }}
+                                  className="bg-white rounded-2xl border border-[#e5e5ea] divide-y divide-[#e5e5ea] overflow-hidden"
+                                >
+                                  <div className="px-4 py-2.5 bg-[#fafafa] flex items-center justify-between">
+                                    <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6e6e73] tabular-nums">
+                                      Item {String(index + 1).padStart(2, "0")}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => removeLineItem(index)}
+                                      aria-label={`Remove item ${index + 1}`}
+                                      className="inline-flex items-center gap-1 text-[12px] font-medium text-red-600 hover:text-red-700 cursor-pointer"
+                                    >
+                                      <Trash2 className="size-3.5" />
+                                      Remove
+                                    </button>
+                                  </div>
+
+                                  <div className="p-4 space-y-3">
+                                    <div className="flex flex-col sm:flex-row gap-2.5">
+                                      <div className="relative shrink-0 sm:w-40">
+                                        <select
+                                          className="w-full h-10 pl-3 pr-8 rounded-xl border border-[#d2d2d7] bg-white text-[13px] font-medium text-[#1d1d1f] outline-none appearance-none focus:border-[#1d1d1f] cursor-pointer"
+                                          value={item.type}
+                                          onChange={(e) => updateLineItem(index, "type", e.target.value)}
+                                        >
+                                          {ITEM_TYPES.map((t) => (
+                                            <option key={t} value={t}>{t}</option>
+                                          ))}
+                                        </select>
+                                        <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 size-4 text-[#86868b] pointer-events-none" />
+                                      </div>
+
+                                      <div className="flex-1 min-w-0">
+                                        {item.type === "Ad Rights" ? (
+                                          <div className="flex items-center gap-1.5 rounded-xl border border-[#d2d2d7] bg-[#f5f5f7] h-10 px-2.5">
+                                            <div className="relative">
+                                              <select
+                                                className="h-7 pl-2 pr-5 rounded-lg bg-white border border-[#e5e5ea] text-[12px] font-semibold text-[#1d1d1f] outline-none appearance-none cursor-pointer w-[62px]"
+                                                value={item.adRightsFrom || ""}
+                                                onChange={(e) => updateLineItem(index, "adRightsFrom", e.target.value)}
+                                              >
+                                                <option value="" disabled>From</option>
+                                                {MONTHS.map((m) => (
+                                                  <option key={m} value={m}>{m}</option>
+                                                ))}
+                                              </select>
+                                              <ChevronDown className="absolute right-1 top-1/2 -translate-y-1/2 size-3 text-[#6e6e73] pointer-events-none" />
+                                            </div>
+                                            <span className="text-[12px] font-semibold text-[#6e6e73]">–</span>
+                                            <div className="relative">
+                                              <select
+                                                className="h-7 pl-2 pr-5 rounded-lg bg-white border border-[#e5e5ea] text-[12px] font-semibold text-[#1d1d1f] outline-none appearance-none cursor-pointer w-[62px]"
+                                                value={item.adRightsTo || ""}
+                                                onChange={(e) => updateLineItem(index, "adRightsTo", e.target.value)}
+                                              >
+                                                <option value="" disabled>To</option>
+                                                {MONTHS.map((m) => (
+                                                  <option key={m} value={m}>{m}</option>
+                                                ))}
+                                              </select>
+                                              <ChevronDown className="absolute right-1 top-1/2 -translate-y-1/2 size-3 text-[#6e6e73] pointer-events-none" />
+                                            </div>
+                                            <div className="relative ml-auto">
+                                              <select
+                                                className="h-7 pl-2 pr-5 rounded-lg bg-white border border-[#e5e5ea] text-[12px] font-semibold text-[#1d1d1f] outline-none appearance-none cursor-pointer w-[64px]"
+                                                value={item.adRightsYear || new Date().getFullYear().toString()}
+                                                onChange={(e) => updateLineItem(index, "adRightsYear", e.target.value)}
+                                              >
+                                                {Array.from({ length: 21 }, (_, i) => (new Date().getFullYear() + i).toString()).map((y) => (
+                                                  <option key={y} value={y}>{y}</option>
+                                                ))}
+                                              </select>
+                                              <ChevronDown className="absolute right-1 top-1/2 -translate-y-1/2 size-3 text-[#6e6e73] pointer-events-none" />
+                                            </div>
+                                          </div>
+                                        ) : (
+                                          <Input
+                                            value={item.name}
+                                            onChange={(e) => updateLineItem(index, "name", e.target.value)}
+                                            disabled={item.type !== "Others"}
+                                            placeholder="Custom item description..."
+                                            className="h-10 w-full rounded-xl border-[#d2d2d7] text-[13px] bg-white text-[#1d1d1f] placeholder:text-[#86868b] disabled:bg-[#f5f5f7] disabled:text-[#6e6e73] focus-visible:border-[#1d1d1f] focus-visible:ring-[#1d1d1f]/15"
+                                          />
+                                        )}
+                                      </div>
+                                    </div>
+
+                                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                      <span className="text-[12px] text-[#6e6e73] tabular-nums">
+                                        Subtotal: <strong className="text-[#1d1d1f]">{getCurrencySymbol(formData.currency)}{rowSubtotal.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</strong>
+                                      </span>
+
+                                      <div className="flex items-center gap-2 ml-auto">
+                                        <div className="flex items-center gap-1.5 rounded-xl border border-[#d2d2d7] bg-[#f5f5f7] px-2.5 h-9">
+                                          <span className="text-[11px] font-medium text-[#6e6e73] uppercase">Qty</span>
+                                          <div className="relative">
+                                            <select
+                                              className="h-7 pl-1.5 pr-5 bg-transparent text-[13px] font-semibold text-[#1d1d1f] outline-none appearance-none cursor-pointer tabular-nums"
+                                              value={item.quantity || 1}
+                                              onChange={(e) => updateLineItem(index, "quantity", parseInt(e.target.value) || 1)}
+                                            >
+                                              {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20].map((n) => (
+                                                <option key={n} value={n}>{n}</option>
+                                              ))}
+                                            </select>
+                                            <ChevronDown className="absolute right-0.5 top-1/2 -translate-y-1/2 size-3 text-[#86868b] pointer-events-none" />
+                                          </div>
+                                        </div>
+
+                                        <div className="flex items-center rounded-xl border border-[#d2d2d7] bg-white px-3 h-9 w-32 focus-within:border-[#1d1d1f] focus-within:ring-2 focus-within:ring-[#1d1d1f]/12">
+                                          <span className="text-[13px] font-semibold text-[#047857] mr-1">
+                                            {getCurrencySymbol(formData.currency)}
+                                          </span>
+                                          <Input
+                                            type="number"
+                                            inputMode="decimal"
+                                            placeholder="0.00"
+                                            value={item.price || ""}
+                                            onChange={(e) => updateLineItem(index, "price", parseFloat(e.target.value) || 0)}
+                                            className="h-full bg-transparent border-none px-0 text-[14px] font-semibold text-[#1d1d1f] placeholder:text-[#86868b] shadow-none focus-visible:ring-0 [-moz-appearance:_textfield] [&::-webkit-inner-spin-button]:m-0 tabular-nums"
+                                          />
+                                        </div>
+                                      </div>
+                                    </div>
+                                  </div>
+                                </motion.div>
+                              );
+                            })}
+                          </AnimatePresence>
+
+                          <button
+                            type="button"
+                            onClick={addLineItem}
+                            className="w-full bg-white hover:bg-[#fafafa] rounded-2xl border border-[#d2d2d7] hover:border-[#1d1d1f] h-11 px-4 flex items-center justify-center gap-1.5 text-[14px] font-medium text-[#1d1d1f] transition-colors cursor-pointer"
+                          >
+                            <Plus className="size-4" />
+                            Add Another Line Item
+                          </button>
+                        </div>
+                        <p className="text-[12px] text-[#6e6e73] px-1 mt-2 leading-relaxed">
+                          Pick a service type and rate per unit. Choose &ldquo;Ad Rights&rdquo; for usage-month ranges or &ldquo;Others&rdquo; to enter a custom description.
+                        </p>
+                      </section>
+
+                      {/* Section 4: Invoice Total */}
+                      <div className="rounded-2xl bg-[#1d1d1f] text-white p-4 sm:p-5 flex items-center justify-between gap-4">
+                        <div>
+                          <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-white/60">
+                            Invoice Total
+                          </p>
+                          <p className="text-[12px] text-white/65 mt-0.5">
+                            Sum of all line items before saving
+                          </p>
+                        </div>
+                        <span className="text-[22px] font-semibold tracking-tight tabular-nums">
+                          {getCurrencySymbol(formData.currency)}
+                          {lineItems
+                            .reduce((sum, it) => sum + (it.price || 0) * (it.quantity || 1), 0)
+                            .toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                        </span>
                       </div>
                     </motion.div>
                   )}
                 </AnimatePresence>
+                <FormSafetyPromise message="Your brand contacts, invoice rates, and payout bank choice stay secured in your private database and are never sold." />
               </div>
 
-              <div className="p-4 sm:p-6 border-t border-[var(--apple-hairline)] flex items-center justify-between gap-2 bg-white">
-                {wizardStep === 1 ? (
-                  <>
-                    <Button variant="ghost" onClick={() => setIsWizardOpen(false)} className="rounded-full text-zinc-600 hover:bg-[var(--apple-surface-alt)] cursor-pointer h-11">Cancel</Button>
-                    <Button onClick={() => setWizardStep(2)} disabled={!formData.brandName} className="rounded-full text-white shadow-md h-11 px-6 font-semibold hover:brightness-110 transition-all cursor-pointer" style={{ backgroundColor: INK }}>
-                      Next Step <ArrowRight className="size-4 ml-2" />
-                    </Button>
-                  </>
-                ) : (
-                  <>
-                    <Button variant="ghost" onClick={() => setWizardStep(1)} className="rounded-full text-zinc-600 hover:bg-[var(--apple-surface-alt)] cursor-pointer h-11"><ArrowLeft className="size-4 mr-2" /> Back</Button>
-                    <div className="flex gap-2">
-                      <Button variant="outline" onClick={handleGenerate} className="rounded-full font-semibold shadow-sm h-11 cursor-pointer border-[var(--apple-hairline)] hover:bg-[var(--apple-surface-alt)] transition-colors" style={{ color: INK }}>Preview</Button>
-                      <Button onClick={handleSaveInvoice} disabled={isSaving} className="rounded-full text-white shadow-md h-11 px-6 font-semibold hover:brightness-110 transition-all cursor-pointer" style={{ backgroundColor: MONEY }}>
-                        {isSaving ? <Loader2 className="size-4 animate-spin mr-2" /> : <Save className="size-4 mr-2" />} Save
+              {/* Sticky Apple Settings Modal Footer */}
+              <div className="bg-white/95 backdrop-blur-md px-5 sm:px-6 py-4 border-t border-[#e5e5ea] shrink-0 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  {wizardStep === 1 ? (
+                    <>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        onClick={() => setIsWizardOpen(false)}
+                        className="rounded-full text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-[#f5f5f7] cursor-pointer h-10 px-4"
+                      >
+                        Cancel
                       </Button>
-                    </div>
-                  </>
-                )}
+                      <Button
+                        type="button"
+                        onClick={() => setWizardStep(2)}
+                        disabled={!formData.brandName}
+                        className="rounded-full bg-[#1d1d1f] hover:bg-[#333336] text-white h-10 px-5 font-medium shadow-none transition-all cursor-pointer disabled:opacity-45"
+                      >
+                        Next: Pricing &amp; Payout <ArrowRight className="size-4 ml-1.5" />
+                      </Button>
+                    </>
+                  ) : (
+                    <>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        onClick={() => setWizardStep(1)}
+                        className="rounded-full text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-[#f5f5f7] cursor-pointer h-10 px-4"
+                      >
+                        <ArrowLeft className="size-4 mr-1.5" /> Back
+                      </Button>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={handleGenerate}
+                          className="rounded-full font-medium h-10 px-4 cursor-pointer border-[#d2d2d7] bg-white text-[#1d1d1f] hover:bg-[#f5f5f7] transition-colors shadow-none"
+                        >
+                          Preview PDF
+                        </Button>
+                        <Button
+                          type="button"
+                          onClick={handleSaveInvoice}
+                          disabled={isSaving}
+                          className="rounded-full bg-[#1d1d1f] hover:bg-[#333336] text-white h-10 px-5 font-medium shadow-none transition-all cursor-pointer"
+                        >
+                          {isSaving ? <Loader2 className="size-4 animate-spin mr-1.5" /> : <Save className="size-4 mr-1.5" />}
+                          Save Invoice
+                        </Button>
+                      </div>
+                    </>
+                  )}
+                </div>
+                <p className="text-[11px] text-[#86868b] text-right">
+                  {wizardStep === 1
+                    ? !formData.brandName
+                      ? "Select a brand above to unlock the pricing and payout step."
+                      : "Next, choose your PDF template, payout bank, and service rates."
+                    : "Preview renders the A4 PDF locally on your device; Save adds it to your history."}
+                </p>
               </div>
             </motion.div>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* ————— BRAND EDIT MODAL ————— */}
+      {/* ————— BRAND EDIT MODAL (Apple Settings Style) ————— */}
       <AnimatePresence>
         {isBrandModalOpen && editingBrand && (
           <motion.div
@@ -1166,59 +1929,158 @@ export default function InvoiceGeneratorDashboard() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.18 }}
-            className="fixed inset-0 z-50 bg-[var(--apple-ink)]/70 backdrop-blur-sm flex items-center justify-center p-4"
+            className="fixed inset-0 z-[60] bg-black/50 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4 pb-20 sm:pb-4"
           >
             <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 12 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.96, y: 8 }}
+              initial={{ opacity: 0, y: 24, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 16, scale: 0.98 }}
               transition={{ type: "spring", stiffness: 380, damping: 30 }}
-              className="bg-white w-full max-w-md rounded-2xl shadow-2xl p-5 sm:p-6 max-h-[90dvh] overflow-y-auto border border-[var(--apple-hairline)]"
+              className="bg-[#f5f5f7] w-full max-w-md rounded-t-3xl sm:rounded-3xl shadow-2xl border border-[#e5e5ea] max-h-[88dvh] flex flex-col overflow-hidden"
             >
-              <h3 className="font-bold text-lg text-zinc-950 tracking-tight">{editingBrand.id ? 'Edit Brand' : 'Add Brand'}</h3>
-              <p className="font-semibold tracking-tight text-sm text-zinc-400 mb-4">{editingBrand.id ? 'keep the rolodex current' : 'a new name for the rolodex'}</p>
-              <div className="space-y-3 sm:space-y-4">
+              <div className="bg-white/95 backdrop-blur-md px-5 py-4 border-b border-[#e5e5ea] flex items-center justify-between gap-3 shrink-0">
                 <div>
-                  <label className="text-xs font-semibold text-zinc-600 block mb-1.5">Brand Name <span className="text-red-500">*</span></label>
-                  <Input className={`${inputCls} h-10`} value={editingBrand.name || ""} onChange={e => setEditingBrand({...editingBrand, name: e.target.value})} />
+                  <h3 className="text-[18px] font-semibold text-[#1d1d1f] tracking-tight">
+                    {editingBrand.id ? "Edit Brand" : "Add Brand"}
+                  </h3>
+                  <p className="text-[12px] text-[#6e6e73]">
+                    {editingBrand.id ? "Update saved client billing details" : "Save a brand for faster invoicing"}
+                  </p>
                 </div>
-                <div>
-                  <label className="text-xs font-semibold text-zinc-600 block mb-1.5">Billing Address <span className="text-red-500">*</span></label>
-                  <Input className={`${inputCls} h-10`} value={editingBrand.address || ""} onChange={e => setEditingBrand({...editingBrand, address: e.target.value})} />
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-xs font-semibold text-zinc-600 block mb-1.5">GSTIN <span className="text-zinc-400 font-normal ml-1">(Optional)</span></label>
-                    <Input className={`${inputCls} h-10`} value={editingBrand.gstin || ""} onChange={e => setEditingBrand({...editingBrand, gstin: e.target.value})} />
-                  </div>
-                  <div>
-                    <label className="text-xs font-semibold text-zinc-600 block mb-1.5">PAN <span className="text-zinc-400 font-normal ml-1">(Optional)</span></label>
-                    <Input className={`${inputCls} h-10`} value={editingBrand.pan || ""} onChange={e => setEditingBrand({...editingBrand, pan: e.target.value})} />
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-xs font-semibold text-zinc-600 block mb-1.5">Contact Number <span className="text-zinc-400 font-normal ml-1">(Optional)</span></label>
-                    <Input className={`${inputCls} h-10`} value={editingBrand.contact || ""} onChange={e => setEditingBrand({...editingBrand, contact: e.target.value})} />
-                  </div>
-                  <div>
-                    <label className="text-xs font-semibold text-zinc-600 block mb-1.5">Email <span className="text-zinc-400 font-normal ml-1">(Optional)</span></label>
-                    <Input type="email" className={`${inputCls} h-10`} value={editingBrand.email || ""} onChange={e => setEditingBrand({...editingBrand, email: e.target.value})} />
-                  </div>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsBrandModalOpen(false)}
+                  aria-label="Close brand modal"
+                  className="size-8 rounded-full bg-[#f5f5f7] hover:bg-[#e5e5ea] text-[#1d1d1f] flex items-center justify-center cursor-pointer"
+                >
+                  <X className="size-4" />
+                </button>
               </div>
-              <div className="flex gap-2 justify-between mt-6">
+
+              <div className="p-4 sm:p-5 space-y-5 overflow-y-auto custom-scrollbar">
+                <section>
+                  <h4 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[#6e6e73] px-1 mb-2">
+                    Company Details
+                  </h4>
+                  <div className="bg-white rounded-2xl border border-[#e5e5ea] divide-y divide-[#e5e5ea] overflow-hidden">
+                    <div className="p-4 space-y-1.5">
+                      <label className="text-[13px] font-medium text-[#1d1d1f] block">
+                        Brand Name <span className="text-[#dc2626]">*</span>
+                      </label>
+                      <Input
+                        placeholder="e.g. Nike India Pvt Ltd"
+                        className="h-10 rounded-xl border-[#d2d2d7] bg-white text-[14px] text-[#1d1d1f] placeholder:text-[#86868b]"
+                        value={editingBrand.name || ""}
+                        onChange={(e) => setEditingBrand({ ...editingBrand, name: e.target.value })}
+                      />
+                      <p className="text-[12px] text-[#6e6e73]">
+                        Shown as the recipient name inside the “Bill To” section of your invoice.
+                      </p>
+                    </div>
+                    <div className="p-4 space-y-1.5">
+                      <label className="text-[13px] font-medium text-[#1d1d1f] block">
+                        Billing Address <span className="text-[#dc2626]">*</span>
+                      </label>
+                      <Input
+                        placeholder="Registered office street, city, PIN"
+                        className="h-10 rounded-xl border-[#d2d2d7] bg-white text-[14px] text-[#1d1d1f] placeholder:text-[#86868b]"
+                        value={editingBrand.address || ""}
+                        onChange={(e) => setEditingBrand({ ...editingBrand, address: e.target.value })}
+                      />
+                      <p className="text-[12px] text-[#6e6e73]">
+                        Required by finance teams on tax invoices for payment clearance.
+                      </p>
+                    </div>
+                  </div>
+                </section>
+
+                <section>
+                  <h4 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[#6e6e73] px-1 mb-2">
+                    Tax &amp; Contact (Optional)
+                  </h4>
+                  <div className="bg-white rounded-2xl border border-[#e5e5ea] divide-y divide-[#e5e5ea] overflow-hidden">
+                    <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="space-y-1.5">
+                        <label className="text-[13px] font-medium text-[#1d1d1f] block">GSTIN</label>
+                        <Input
+                          placeholder="27ABCDE1234F1Z5"
+                          className="h-10 rounded-xl border-[#d2d2d7] bg-white text-[14px] uppercase font-mono text-[#1d1d1f]"
+                          value={editingBrand.gstin || ""}
+                          onChange={(e) => setEditingBrand({ ...editingBrand, gstin: e.target.value })}
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <label className="text-[13px] font-medium text-[#1d1d1f] block">PAN</label>
+                        <Input
+                          placeholder="ABCDE1234F"
+                          className="h-10 rounded-xl border-[#d2d2d7] bg-white text-[14px] uppercase font-mono text-[#1d1d1f]"
+                          value={editingBrand.pan || ""}
+                          onChange={(e) => setEditingBrand({ ...editingBrand, pan: e.target.value })}
+                        />
+                      </div>
+                    </div>
+                    <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="space-y-1.5">
+                        <label className="text-[13px] font-medium text-[#1d1d1f] block">Contact Number</label>
+                        <Input
+                          placeholder="+91 ..."
+                          className="h-10 rounded-xl border-[#d2d2d7] bg-white text-[14px] text-[#1d1d1f]"
+                          value={editingBrand.contact || ""}
+                          onChange={(e) => setEditingBrand({ ...editingBrand, contact: e.target.value })}
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <label className="text-[13px] font-medium text-[#1d1d1f] block">Finance Email</label>
+                        <Input
+                          type="email"
+                          placeholder="ap@brand.com"
+                          className="h-10 rounded-xl border-[#d2d2d7] bg-white text-[14px] text-[#1d1d1f]"
+                          value={editingBrand.email || ""}
+                          onChange={(e) => setEditingBrand({ ...editingBrand, email: e.target.value })}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                  <p className="text-[12px] text-[#6e6e73] px-1 mt-2">
+                    Optional tax IDs and finance contact details included in the PDF client block.
+                  </p>
+                </section>
+
+                <FormSafetyPromise message="Saved brand details stay private to your account and are never shared with third-party services." />
+              </div>
+
+              <div className="bg-white/95 backdrop-blur-md px-5 py-4 border-t border-[#e5e5ea] flex items-center justify-between gap-2 shrink-0">
                 {editingBrand.id ? (
-                  <Button disabled={isDeletingBrand || isSavingBrand} variant="ghost" className="rounded-full text-red-600 hover:bg-red-50 hover:text-red-700 cursor-pointer" onClick={() => setShowDeleteConfirm(true)}>
-                    <Trash2 className="size-4 mr-2" /> Delete
+                  <Button
+                    type="button"
+                    disabled={isDeletingBrand || isSavingBrand}
+                    variant="ghost"
+                    className="rounded-full text-red-600 hover:bg-red-50 hover:text-red-700 cursor-pointer h-10 px-3"
+                    onClick={() => setShowDeleteConfirm(true)}
+                  >
+                    <Trash2 className="size-4 mr-1.5" /> Delete
                   </Button>
                 ) : (
                   <div />
                 )}
-                <div className="flex gap-2">
-                  <Button disabled={isDeletingBrand || isSavingBrand} variant="ghost" className="rounded-full text-zinc-600 hover:bg-[var(--apple-surface-alt)] cursor-pointer" onClick={() => setIsBrandModalOpen(false)}>Cancel</Button>
-                  <Button disabled={isSavingBrand || isDeletingBrand} onClick={handleBrandSave} className="rounded-full text-white cursor-pointer hover:brightness-110 transition-all font-semibold" style={{ backgroundColor: INK }}>
-                    {isSavingBrand ? <Loader2 className="size-4 mr-2 animate-spin" /> : null} Save Brand
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    disabled={isDeletingBrand || isSavingBrand}
+                    variant="ghost"
+                    className="rounded-full text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-[#f5f5f7] cursor-pointer h-10 px-4"
+                    onClick={() => setIsBrandModalOpen(false)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="button"
+                    disabled={isSavingBrand || isDeletingBrand || !editingBrand.name?.trim()}
+                    onClick={handleBrandSave}
+                    className="rounded-full bg-[#1d1d1f] hover:bg-[#333336] text-white cursor-pointer h-10 px-5 font-medium shadow-none"
+                  >
+                    {isSavingBrand ? <Loader2 className="size-4 mr-1.5 animate-spin" /> : null}
+                    Save Brand
                   </Button>
                 </div>
               </div>
@@ -1235,26 +2097,42 @@ export default function InvoiceGeneratorDashboard() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.15 }}
-            className="fixed inset-0 z-[80] bg-[var(--apple-ink)]/70 backdrop-blur-sm flex items-center justify-center p-4"
+            className="fixed inset-0 z-[80] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
           >
             <motion.div
               initial={{ opacity: 0, scale: 0.94 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.96 }}
               transition={{ type: "spring", stiffness: 400, damping: 28 }}
-              className="bg-white w-full max-w-sm rounded-2xl shadow-2xl p-6 border border-[var(--apple-hairline)]"
+              className="bg-white w-full max-w-sm rounded-3xl shadow-2xl p-6 border border-[#e5e5ea]"
             >
-              <div className="flex items-center gap-3 mb-4 text-red-600">
-                <div className="p-2 bg-red-100 rounded-full">
+              <div className="flex items-center gap-3 mb-3 text-red-600">
+                <div className="p-2.5 bg-red-50 rounded-2xl">
                   <Trash2 className="size-5" />
                 </div>
-                <h3 className="font-bold text-lg text-zinc-950">Delete Brand?</h3>
+                <h3 className="font-semibold text-[18px] text-[#1d1d1f]">Delete Brand?</h3>
               </div>
-              <p className="text-sm text-zinc-600 mb-6">Are you sure you want to permanently delete <strong>{editingBrand?.name}</strong>? This action cannot be undone and will remove it from your saved list.</p>
+              <p className="text-[14px] text-[#6e6e73] mb-6 leading-relaxed">
+                Are you sure you want to permanently remove <strong className="text-[#1d1d1f]">{editingBrand?.name}</strong> from your saved clients? Existing invoices will not be affected.
+              </p>
               <div className="flex gap-2 justify-end">
-                <Button disabled={isDeletingBrand} variant="ghost" className="rounded-full text-zinc-600 hover:bg-[var(--apple-surface-alt)] cursor-pointer" onClick={() => setShowDeleteConfirm(false)}>Cancel</Button>
-                <Button disabled={isDeletingBrand} onClick={handleBrandDelete} className="rounded-full bg-red-600 hover:bg-red-700 text-white cursor-pointer">
-                  {isDeletingBrand ? <Loader2 className="size-4 animate-spin mr-2" /> : <Trash2 className="size-4 mr-2" />} Yes, Delete
+                <Button
+                  type="button"
+                  disabled={isDeletingBrand}
+                  variant="ghost"
+                  className="rounded-full text-[#6e6e73] hover:bg-[#f5f5f7] cursor-pointer h-10 px-4"
+                  onClick={() => setShowDeleteConfirm(false)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  disabled={isDeletingBrand}
+                  onClick={handleBrandDelete}
+                  className="rounded-full bg-red-600 hover:bg-red-700 text-white cursor-pointer h-10 px-5 shadow-none"
+                >
+                  {isDeletingBrand ? <Loader2 className="size-4 animate-spin mr-1.5" /> : <Trash2 className="size-4 mr-1.5" />}
+                  Delete
                 </Button>
               </div>
             </motion.div>
@@ -1270,32 +2148,58 @@ export default function InvoiceGeneratorDashboard() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.15 }}
-            className="fixed inset-0 z-[70] bg-[var(--apple-ink)]/70 backdrop-blur-sm flex items-center justify-center p-4"
+            className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
           >
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 10 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.96 }}
               transition={{ type: "spring", stiffness: 400, damping: 28 }}
-              className="bg-white w-full max-w-sm rounded-2xl shadow-2xl p-6 border border-[var(--apple-hairline)]"
+              className="bg-[#f5f5f7] w-full max-w-sm rounded-3xl shadow-2xl border border-[#e5e5ea] overflow-hidden"
             >
-              <h3 className="font-bold text-lg text-zinc-950 tracking-tight">Edit Invoice</h3>
-              <p className="text-sm text-zinc-500 mb-4 font-mono">{editingInvoice.invoiceNumber} · {editingInvoice.brandName}</p>
-
-              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 font-medium mb-4">
-                Note: You can change only the Date. All other invoice details are locked after creation.
+              <div className="bg-white px-5 py-4 border-b border-[#e5e5ea]">
+                <h3 className="font-semibold text-[18px] text-[#1d1d1f] tracking-tight">Edit Invoice Date</h3>
+                <p className="text-[12px] text-[#6e6e73] font-mono mt-0.5">
+                  {editingInvoice.invoiceNumber} · {editingInvoice.brandName}
+                </p>
               </div>
 
-              <label className="text-xs font-semibold text-zinc-600 block mb-1.5">Invoice Creation Date</label>
-              <div className="relative">
-                <Input type="date" className={`${inputCls} h-10 pr-10`} value={editDate} onChange={(e) => setEditDate(e.target.value)} />
-                <Calendar className="absolute right-3 top-3 size-4 text-zinc-500 pointer-events-none" />
+              <div className="p-5 space-y-4">
+                <div className="bg-white rounded-2xl border border-[#e5e5ea] p-4 space-y-2">
+                  <label className="text-[13px] font-medium text-[#1d1d1f] flex items-center gap-1.5">
+                    <Calendar className="size-3.5 text-[#1d1d1f]" />
+                    Invoice Issue Date
+                  </label>
+                  <Input
+                    type="date"
+                    className="h-10 rounded-xl border-[#d2d2d7] bg-white text-[14px] text-[#1d1d1f]"
+                    value={editDate}
+                    onChange={(e) => setEditDate(e.target.value)}
+                  />
+                  <p className="text-[12px] text-[#6e6e73]">
+                    Only the issue date can be modified after creation to preserve your invoice record integrity.
+                  </p>
+                </div>
+                <FormSafetyPromise />
               </div>
 
-              <div className="flex gap-2 justify-end mt-6">
-                <Button variant="ghost" className="rounded-full text-zinc-600 hover:bg-[var(--apple-surface-alt)] cursor-pointer" onClick={() => setEditingInvoice(null)}>Cancel</Button>
-                <Button onClick={handleUpdateInvoiceDate} disabled={isSavingDate || !editDate} className="rounded-full text-white cursor-pointer hover:brightness-110 transition-all font-semibold" style={{ backgroundColor: INK }}>
-                  {isSavingDate ? <Loader2 className="size-4 animate-spin mr-2" /> : <Save className="size-4 mr-2" />} Save Date
+              <div className="bg-white px-5 py-4 border-t border-[#e5e5ea] flex gap-2 justify-end">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="rounded-full text-[#6e6e73] hover:bg-[#f5f5f7] cursor-pointer h-10 px-4"
+                  onClick={() => setEditingInvoice(null)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  onClick={handleUpdateInvoiceDate}
+                  disabled={isSavingDate || !editDate}
+                  className="rounded-full bg-[#1d1d1f] hover:bg-[#333336] text-white cursor-pointer h-10 px-5 font-medium shadow-none"
+                >
+                  {isSavingDate ? <Loader2 className="size-4 animate-spin mr-1.5" /> : <Save className="size-4 mr-1.5" />}
+                  Save Date
                 </Button>
               </div>
             </motion.div>
@@ -1311,31 +2215,58 @@ export default function InvoiceGeneratorDashboard() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
-            className="fixed inset-0 z-[60] backdrop-blur-sm flex flex-col p-3 sm:p-6"
-            style={{ backgroundColor: "#1d1d1ff0" }}
+            className="fixed inset-0 z-[60] backdrop-blur-md flex flex-col p-3 sm:p-6 bg-black/80"
           >
-            <div className="flex items-center justify-between mb-3 sm:mb-4 gap-2">
-              <h3 className="text-white font-bold text-base sm:text-xl truncate">
-                Preview {selectedInvoiceNumber && <span className="font-mono font-medium text-white/60 text-sm sm:text-base">· {selectedInvoiceNumber}</span>}
-              </h3>
-              <div className="flex gap-2 shrink-0">
+            <div className="flex items-center justify-between mb-3 sm:mb-4 gap-2 max-w-4xl w-full mx-auto">
+              <div className="min-w-0">
+                <h3 className="text-white font-semibold text-[16px] sm:text-[18px] truncate">
+                  Invoice Preview{" "}
+                  {selectedInvoiceNumber && (
+                    <span className="font-mono font-normal text-white/65 text-[13px] sm:text-[15px]">
+                      · {selectedInvoiceNumber}
+                    </span>
+                  )}
+                </h3>
+                <p className="text-[12px] text-white/60 hidden sm:block">
+                  Rendered locally as A4 layout ready to export as PDF
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
                 {previewInvoice && (
-                  <Button onClick={() => openEditDate(previewInvoice)} variant="outline" className="rounded-full bg-white/10 border-white/20 text-white hover:bg-white/20 hover:text-white cursor-pointer">
-                    <Edit3 className="size-4 sm:mr-2" /><span className="hidden sm:inline">Edit</span>
+                  <Button
+                    type="button"
+                    onClick={() => openEditDate(previewInvoice)}
+                    variant="outline"
+                    className="rounded-full bg-white/10 border-white/20 text-white hover:bg-white/20 hover:text-white cursor-pointer h-9 px-3.5 text-[13px]"
+                  >
+                    <Edit3 className="size-3.5 sm:mr-1.5" />
+                    <span className="hidden sm:inline">Edit Date</span>
                   </Button>
                 )}
-                <Button onClick={handleDownloadPreview} disabled={isDownloading || (isPreviewLoading && !previewData)} className="rounded-full text-white cursor-pointer hover:brightness-110 transition-all font-semibold" style={{ backgroundColor: MONEY }}>
-                  {isDownloading ? <Loader2 className="size-4 animate-spin sm:mr-2" /> : <FileDown className="size-4 sm:mr-2" />}<span className="hidden sm:inline">Download</span>
+                <Button
+                  type="button"
+                  onClick={handleDownloadPreview}
+                  disabled={isDownloading || (isPreviewLoading && !previewData)}
+                  className="rounded-full bg-white hover:bg-[#f5f5f7] text-[#1d1d1f] cursor-pointer h-9 px-4 text-[13px] font-medium shadow-none"
+                >
+                  {isDownloading ? <Loader2 className="size-3.5 animate-spin sm:mr-1.5" /> : <FileDown className="size-3.5 sm:mr-1.5" />}
+                  <span className="hidden sm:inline">Download PDF</span>
                 </Button>
-                <Button variant="ghost" size="icon" onClick={closePreviewModal} className="rounded-full bg-white/10 text-white hover:bg-white/20 hover:text-white cursor-pointer"><X className="size-5" /></Button>
+                <button
+                  type="button"
+                  onClick={closePreviewModal}
+                  aria-label="Close preview"
+                  className="size-9 rounded-full bg-white/12 text-white hover:bg-white/20 flex items-center justify-center cursor-pointer"
+                >
+                  <X className="size-4" />
+                </button>
               </div>
             </div>
             <motion.div
               initial={{ opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.08, duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-              className="flex-1 rounded-2xl overflow-y-auto shadow-2xl custom-scrollbar"
-              style={{ backgroundColor: PAPER }}
+              className="flex-1 rounded-2xl overflow-y-auto shadow-2xl custom-scrollbar max-w-4xl w-full mx-auto bg-[#f5f5f7]"
             >
               {previewData ? (
                 // Client-side render: always fits the screen width (no PDF zoom issues on mobile)

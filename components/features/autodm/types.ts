@@ -48,6 +48,56 @@ export type CarouselElement = {
   buttons: Array<{ type: "web_url" | "postback"; title: string; url: string; payload: string }>;
 };
 
+export const COMMENT_REPLY_TEMPLATES: readonly string[] = [
+  "Thanks for commenting! Check your DMs 🚀",
+  "Just sent it to your inbox — check your DM requests! 📩",
+  "Check your DMs, the link is waiting for you there 👇",
+  "Sent you a DM with everything you need ✨",
+  "Check your messages! Just slid into your DMs 💬",
+  "Done — sent straight to your inbox 🙌",
+  "Just messaged you the link! Let me know if it opens 🔥",
+  "Check your DM folder, I just dropped the details there 💡",
+  "Sent! Take a peek at your Instagram DMs 👀",
+  "Your link is on its way — check your inbox 🎁",
+  "Just sent over the info! Open your DMs to grab it ⚡",
+  "Delivered to your DMs! Shout if you don't see it 🙏",
+  "On it — just sent that right to your messages 💌",
+  "Check your message requests, I just sent it over 🎉",
+  "Sent you a quick DM with all the steps 👇✨",
+  "Got you! Just dropped the link in your inbox 🎯",
+  "Look at your DMs — just sent it across 🚀🙌",
+  "Happy to share! It's waiting in your Instagram DMs 📲",
+  "Sent privately to keep things clean — check your DMs! 💬",
+  "All yours! Head over to your DMs to open it 🌟",
+];
+
+export function pickNextCommentTemplate(
+  currentValue: string,
+  existingReplies: string[]
+): string {
+  const used = new Set(existingReplies.map((r) => r.trim()));
+  const currentIdx = COMMENT_REPLY_TEMPLATES.findIndex(
+    (tpl) => tpl.trim() === currentValue.trim()
+  );
+
+  // Start searching after current template so clicking refresh rotates cleanly through all 20
+  for (let offset = 1; offset <= COMMENT_REPLY_TEMPLATES.length; offset++) {
+    const candidate =
+      COMMENT_REPLY_TEMPLATES[
+        ((currentIdx >= 0 ? currentIdx : -1) + offset) %
+          COMMENT_REPLY_TEMPLATES.length
+      ];
+    if (!used.has(candidate)) {
+      return candidate;
+    }
+  }
+
+  // Fallback if all candidates happen to be used: pick next distinct from currentValue
+  const fallbackIdx =
+    ((currentIdx >= 0 ? currentIdx : 0) + 1) % COMMENT_REPLY_TEMPLATES.length;
+  return COMMENT_REPLY_TEMPLATES[fallbackIdx];
+}
+
 export const defaultFormData = {
   mediaId: "",
   triggerKeywords: [] as string[],

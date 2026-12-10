@@ -14,6 +14,7 @@ type InvoiceData = {
   currency: string;
   campaignName: string;
   deliverables?: string;
+  paymentDetails?: any;
 };
 
 type LineItem = {
@@ -87,7 +88,8 @@ const LoomingoFooter = ({ color = "text-gray-500" }: { color?: string }) => {
 // ------------------------------------------
 const Template1 = ({ invoiceData, lineItems, creatorSettings }: Props) => {
   const symbol = getCurrencySymbol(invoiceData.currency);
-  const payout = creatorSettings?.payoutDetails || {};
+  const creatorTax = creatorSettings?.payoutDetails || {};
+  const payout = invoiceData.paymentDetails || creatorTax;
   const cs = creatorSettings || {};
 
   return (
@@ -114,7 +116,8 @@ const Template1 = ({ invoiceData, lineItems, creatorSettings }: Props) => {
             <p className="text-[10px] text-gray-600 leading-tight">Email: {cs.creatorEmail || cs.email || 'Your Email'}</p>
             <p className="text-[10px] text-gray-600 leading-tight">Phone: {cs.contactNumber || cs.phone || 'Your Phone'}</p>
             <p className="text-[10px] text-gray-600 leading-tight">Contact: {cs.phone || 'Your Phone'}</p>
-            {payout.pan && <p className="text-[10px] text-gray-600 leading-tight">PAN: {payout.pan}</p>}
+            {creatorTax.pan && <p className="text-[10px] text-gray-600 leading-tight">PAN: {creatorTax.pan}</p>}
+            {creatorTax.gstin && <p className="text-[10px] text-gray-600 leading-tight">GSTIN: {creatorTax.gstin}</p>}
           </div>
           <div className="w-[45%]">
             <div className="bg-[#edf6f7] px-2 py-1 font-bold text-[10px] inline-block mb-2">BILL TO</div>
@@ -195,7 +198,8 @@ const Template1 = ({ invoiceData, lineItems, creatorSettings }: Props) => {
 // ------------------------------------------
 const Template2 = ({ invoiceData, lineItems, creatorSettings }: Props) => {
   const symbol = getCurrencySymbol(invoiceData.currency);
-  const payout = creatorSettings?.payoutDetails || {};
+  const creatorTax = creatorSettings?.payoutDetails || {};
+  const payout = invoiceData.paymentDetails || creatorTax;
   const cs = creatorSettings || {};
 
   return (
@@ -234,6 +238,8 @@ const Template2 = ({ invoiceData, lineItems, creatorSettings }: Props) => {
             <p className="text-[10px] leading-relaxed"><span className="font-bold">Address:</span> {cs.creatorAddress || cs.address || 'Your Address'}</p>
             <p className="text-[10px] leading-relaxed"><span className="font-bold">Email:</span> {cs.creatorEmail || cs.email || 'Your Email'}</p>
             <p className="text-[10px] leading-relaxed"><span className="font-bold">Phone:</span> {cs.contactNumber || cs.phone || 'Your Phone'}</p>
+            {creatorTax.pan && <p className="text-[10px] leading-relaxed"><span className="font-bold">PAN:</span> {creatorTax.pan}</p>}
+            {creatorTax.gstin && <p className="text-[10px] leading-relaxed"><span className="font-bold">GSTIN:</span> {creatorTax.gstin}</p>}
           </div>
           <div className="w-[45%]">
             <p className="text-[10px] font-bold tracking-wider mb-1">PAY TO:</p>
@@ -303,7 +309,8 @@ const Template2 = ({ invoiceData, lineItems, creatorSettings }: Props) => {
 // ------------------------------------------
 const Template3 = ({ invoiceData, lineItems, creatorSettings }: Props) => {
   const symbol = getCurrencySymbol(invoiceData.currency);
-  const payout = creatorSettings?.payoutDetails || {};
+  const creatorTax = creatorSettings?.payoutDetails || {};
+  const payout = invoiceData.paymentDetails || creatorTax;
   const cs = creatorSettings || {};
 
   return (
@@ -346,6 +353,8 @@ const Template3 = ({ invoiceData, lineItems, creatorSettings }: Props) => {
             <p className="text-[10px] leading-relaxed"><span className="font-bold">Address:</span> {cs.creatorAddress || cs.address}</p>
             <p className="text-[10px] leading-relaxed"><span className="font-bold">Email:</span> {cs.creatorEmail || cs.email}</p>
             <p className="text-[10px] leading-relaxed"><span className="font-bold">Phone:</span> {cs.contactNumber || cs.phone}</p>
+            {creatorTax.pan && <p className="text-[10px] leading-relaxed"><span className="font-bold">PAN:</span> {creatorTax.pan}</p>}
+            {creatorTax.gstin && <p className="text-[10px] leading-relaxed"><span className="font-bold">GSTIN:</span> {creatorTax.gstin}</p>}
           </div>
           <div className="w-[45%]">
             <p className="text-[10px] font-bold tracking-wider mb-1">PAY TO:</p>
@@ -419,7 +428,8 @@ const Template3 = ({ invoiceData, lineItems, creatorSettings }: Props) => {
 // ------------------------------------------
 const Template4 = ({ invoiceData, lineItems, creatorSettings }: Props) => {
   const symbol = getCurrencySymbol(invoiceData.currency);
-  const payout = creatorSettings?.payoutDetails || {};
+  const creatorTax = creatorSettings?.payoutDetails || {};
+  const payout = invoiceData.paymentDetails || creatorTax;
   const cs = creatorSettings || {};
 
   return (
@@ -453,6 +463,8 @@ const Template4 = ({ invoiceData, lineItems, creatorSettings }: Props) => {
             <p className="text-[11px] text-gray-600 leading-relaxed"><span className="font-bold">Email: </span>{cs.creatorEmail || cs.email}</p>
             <p className="text-[11px] text-gray-600 leading-relaxed"><span className="font-bold">Phone: </span>{cs.contactNumber || cs.phone}</p>
             <p className="text-[11px] text-gray-600 leading-relaxed"><span className="font-bold">Contact: </span>{cs.phone}</p>
+            {creatorTax.pan && <p className="text-[11px] text-gray-600 leading-relaxed"><span className="font-bold">PAN: </span>{creatorTax.pan}</p>}
+            {creatorTax.gstin && <p className="text-[11px] text-gray-600 leading-relaxed"><span className="font-bold">GSTIN: </span>{creatorTax.gstin}</p>}
           </div>
         </div>
 
@@ -515,7 +527,8 @@ const Template4 = ({ invoiceData, lineItems, creatorSettings }: Props) => {
 // ------------------------------------------
 const Template5 = ({ invoiceData, lineItems, creatorSettings }: Props) => {
   const symbol = getCurrencySymbol(invoiceData.currency);
-  const payout = creatorSettings?.payoutDetails || {};
+  const creatorTax = creatorSettings?.payoutDetails || {};
+  const payout = invoiceData.paymentDetails || creatorTax;
   const cs = creatorSettings || {};
 
   return (
@@ -566,6 +579,8 @@ const Template5 = ({ invoiceData, lineItems, creatorSettings }: Props) => {
             <p className="text-[10px] text-gray-700 leading-relaxed"><span className="font-bold">Email: </span>{cs.creatorEmail || cs.email}</p>
             <p className="text-[10px] text-gray-700 leading-relaxed"><span className="font-bold">Phone: </span>{cs.contactNumber || cs.phone}</p>
             <p className="text-[10px] text-gray-700 leading-relaxed"><span className="font-bold">Contact: </span>{cs.phone}</p>
+            {creatorTax.pan && <p className="text-[10px] text-gray-700 leading-relaxed"><span className="font-bold">PAN: </span>{creatorTax.pan}</p>}
+            {creatorTax.gstin && <p className="text-[10px] text-gray-700 leading-relaxed"><span className="font-bold">GSTIN: </span>{creatorTax.gstin}</p>}
           </div>
         </div>
 
@@ -641,7 +656,8 @@ const Template5 = ({ invoiceData, lineItems, creatorSettings }: Props) => {
 // ------------------------------------------
 const Template6 = ({ invoiceData, lineItems, creatorSettings }: Props) => {
   const symbol = getCurrencySymbol(invoiceData.currency);
-  const payout = creatorSettings?.payoutDetails || {};
+  const creatorTax = creatorSettings?.payoutDetails || {};
+  const payout = invoiceData.paymentDetails || creatorTax;
   const cs = creatorSettings || {};
 
   return (
@@ -680,6 +696,8 @@ const Template6 = ({ invoiceData, lineItems, creatorSettings }: Props) => {
             <p className="text-[10px] text-gray-700 leading-relaxed"><span className="font-bold">Email: </span>{cs.creatorEmail || cs.email}</p>
             <p className="text-[10px] text-gray-700 leading-relaxed"><span className="font-bold">Phone: </span>{cs.contactNumber || cs.phone}</p>
             <p className="text-[10px] text-gray-700 leading-relaxed"><span className="font-bold">Contact: </span>{cs.phone}</p>
+            {creatorTax.pan && <p className="text-[10px] text-gray-700 leading-relaxed"><span className="font-bold">PAN: </span>{creatorTax.pan}</p>}
+            {creatorTax.gstin && <p className="text-[10px] text-gray-700 leading-relaxed"><span className="font-bold">GSTIN: </span>{creatorTax.gstin}</p>}
           </div>
         </div>
 

@@ -3,6 +3,10 @@
 import { useState, useEffect } from "react";
 import { X, Lightbulb, Loader2, Send } from "lucide-react";
 import { auth } from "@/lib/firebase";
+import { FormSafetyPromise } from "@/components/ui/privacy-promise";
+
+const appleInputCls =
+  "w-full h-10 px-3.5 rounded-xl border border-[#d2d2d7] bg-white text-[14px] text-[#1d1d1f] placeholder:text-[#86868b] focus:outline-none focus:border-[#0066cc] focus:ring-2 focus:ring-[#0066cc]/15 transition-all";
 
 export function SuggestUsModal({
   isOpen,
@@ -13,7 +17,6 @@ export function SuggestUsModal({
   onClose: () => void;
   onSuccess: (message: string) => void;
 }) {
-  // Form States
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [contactNumber, setContactNumber] = useState("");
@@ -27,7 +30,6 @@ export function SuggestUsModal({
       setName(auth.currentUser.displayName || "Creator");
       setEmail(auth.currentUser.email || "");
     } else if (!isOpen) {
-      // Reset form when closed
       setContactNumber("");
       setFeatureName("");
       setFeatureDescription("");
@@ -47,28 +49,26 @@ export function SuggestUsModal({
     setIsSubmitting(true);
 
     try {
-      const GAS_URL = "https://script.google.com/macros/s/AKfycbzS-D4-rNh-tpzfaIJ9qcNhq03iU-CTfd2BrCsRnpUb63WeX1w-EjVlIN-1XFUtfCNl/exec";
+      const GAS_URL =
+        "https://script.google.com/macros/s/AKfycbzS-D4-rNh-tpzfaIJ9qcNhq03iU-CTfd2BrCsRnpUb63WeX1w-EjVlIN-1XFUtfCNl/exec";
 
       await fetch(GAS_URL, {
         method: "POST",
         mode: "no-cors",
-        headers: { 
-          // 🚀 THE FIX: Changed to text/plain so the browser doesn't block it!
-          "Content-Type": "text/plain;charset=utf-8" 
+        headers: {
+          "Content-Type": "text/plain;charset=utf-8",
         },
-        body: JSON.stringify({ 
-          name, 
-          contactNumber, 
-          email, 
-          featureName, 
-          featureDescription 
+        body: JSON.stringify({
+          name,
+          contactNumber,
+          email,
+          featureName,
+          featureDescription,
         }),
       });
 
-      // Trigger the alert in the parent and close the modal
       onSuccess("Suggestion sent successfully! Thank you. ✨");
-      onClose(); 
-
+      onClose();
     } catch (error) {
       console.error("Submission failed", error);
     } finally {
@@ -78,113 +78,165 @@ export function SuggestUsModal({
 
   return (
     <div
-      className="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+      className="font-apple fixed inset-0 z-[200] flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-sm sm:p-4"
       onClick={handleBackdropClick}
     >
       <div
-        className="bg-white text-zinc-900 border border-zinc-200 shadow-2xl rounded-3xl relative w-full max-w-[450px] p-6 md:p-8 animate-in zoom-in-95 fade-in duration-200 flex flex-col max-h-[90vh]"
+        className="bg-[#f5f5f7] text-[#1d1d1f] sm:border sm:border-[#e5e5ea] shadow-2xl rounded-t-3xl sm:rounded-3xl relative w-full sm:max-w-lg flex flex-col max-h-[90dvh] overflow-hidden animate-in slide-in-from-bottom-4 sm:zoom-in-95 fade-in duration-200"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Close Button */}
-        <button
-          onClick={onClose}
-          className="absolute top-5 right-5 p-2 bg-zinc-100 rounded-full hover:bg-zinc-200 text-zinc-500 transition-colors z-10"
-        >
-          <X className="size-4" />
-        </button>
-
-        {/* Header */}
-        <div className="flex flex-col items-center text-center mb-6 shrink-0">
-          <div className="p-3 bg-amber-100 text-amber-600 rounded-2xl mb-4">
-            <Lightbulb className="size-6" />
+        {/* Sticky Apple Modal Header */}
+        <div className="bg-white/95 backdrop-blur-md px-5 py-4 border-b border-[#e5e5ea] flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="size-9 rounded-xl bg-amber-500/12 text-amber-600 flex items-center justify-center shrink-0">
+              <Lightbulb className="size-4" />
+            </span>
+            <div className="min-w-0">
+              <h2 className="text-[18px] font-semibold tracking-tight text-[#1d1d1f] truncate">
+                Suggest a Feature
+              </h2>
+              <p className="text-[12px] text-[#6e6e73] truncate">
+                Share an idea or improvement you want in Loomingo
+              </p>
+            </div>
           </div>
-          <h2 className="text-xl font-bold tracking-tight">Suggest a Feature</h2>
-          <p className="text-sm text-zinc-500 mt-1">
-            Have an idea to make Loomingo better? We'd love to hear it!
-          </p>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close suggestion form"
+            className="size-8 rounded-full bg-[#f5f5f7] hover:bg-[#e5e5ea] text-[#1d1d1f] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+          >
+            <X className="size-4" />
+          </button>
         </div>
 
-        {/* Form Body */}
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto custom-scrollbar space-y-4 pr-1">
-          
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* Name */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-zinc-500 uppercase tracking-wider ml-1">Name</label>
-              <input
-                type="text"
-                value={name}
-                readOnly
-                className="w-full text-sm border-2 border-transparent bg-zinc-100 text-zinc-500 rounded-xl p-3 outline-none cursor-not-allowed"
-              />
-            </div>
+        {/* Grouped Apple Settings Form */}
+        <form
+          onSubmit={handleSubmit}
+          className="flex-1 overflow-y-auto custom-scrollbar flex flex-col"
+        >
+          <div className="p-4 sm:p-5 space-y-5 flex-1">
+            {/* Group 1: Contact Information */}
+            <section>
+              <h3 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[#6e6e73] px-1 mb-2">
+                Your Details
+              </h3>
+              <div className="bg-white rounded-2xl border border-[#e5e5ea] divide-y divide-[#e5e5ea] overflow-hidden">
+                <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div className="space-y-1.5">
+                    <label className="text-[13px] font-medium text-[#1d1d1f] block">
+                      Name
+                    </label>
+                    <input
+                      type="text"
+                      value={name}
+                      readOnly
+                      className="w-full h-10 px-3.5 rounded-xl border border-[#e5e5ea] bg-[#f5f5f7] text-[14px] text-[#6e6e73] outline-none cursor-not-allowed"
+                    />
+                  </div>
 
-            {/* Contact Number */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-zinc-500 uppercase tracking-wider ml-1">Contact Number</label>
-              <input
-                type="tel"
-                value={contactNumber}
-                onChange={(e) => setContactNumber(e.target.value)}
-                placeholder="+1 234 567 890"
-                className="w-full text-sm border-2 border-zinc-200 bg-white focus:bg-white focus:border-primary/50 focus:ring-2 focus:ring-primary/20 rounded-xl p-3 outline-none transition-all"
-              />
-            </div>
+                  <div className="space-y-1.5">
+                    <label className="text-[13px] font-medium text-[#1d1d1f] block">
+                      Phone <span className="text-[#86868b] font-normal">(Optional)</span>
+                    </label>
+                    <input
+                      type="tel"
+                      value={contactNumber}
+                      onChange={(e) => setContactNumber(e.target.value)}
+                      placeholder="+91 98765 43210"
+                      className={appleInputCls}
+                    />
+                  </div>
+                </div>
+
+                <div className="p-4 space-y-1.5">
+                  <label className="text-[13px] font-medium text-[#1d1d1f] block">
+                    Email Address <span className="text-[#dc2626]">*</span>
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="you@example.com"
+                    className={appleInputCls}
+                  />
+                  <p className="text-[12px] text-[#6e6e73]">
+                    Used only if our product team wants to follow up or let you know when this launches.
+                  </p>
+                </div>
+              </div>
+            </section>
+
+            {/* Group 2: Feature Idea */}
+            <section>
+              <h3 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[#6e6e73] px-1 mb-2">
+                Feature Idea
+              </h3>
+              <div className="bg-white rounded-2xl border border-[#e5e5ea] divide-y divide-[#e5e5ea] overflow-hidden">
+                <div className="p-4 space-y-1.5">
+                  <label className="text-[13px] font-medium text-[#1d1d1f] block">
+                    Feature Title <span className="text-[#dc2626]">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={featureName}
+                    onChange={(e) => setFeatureName(e.target.value)}
+                    placeholder="e.g., Auto-reply to Story Mentions"
+                    className={appleInputCls}
+                  />
+                  <p className="text-[12px] text-[#6e6e73]">
+                    Give your suggestion a clear, short name.
+                  </p>
+                </div>
+
+                <div className="p-4 space-y-1.5">
+                  <label className="text-[13px] font-medium text-[#1d1d1f] block">
+                    How Should It Work? <span className="text-[#dc2626]">*</span>
+                  </label>
+                  <textarea
+                    required
+                    rows={4}
+                    value={featureDescription}
+                    onChange={(e) => setFeatureDescription(e.target.value)}
+                    placeholder="Describe the workflow or problem this feature would solve for you..."
+                    className="w-full rounded-xl border border-[#d2d2d7] bg-white p-3.5 text-[14px] text-[#1d1d1f] placeholder:text-[#86868b] focus:outline-none focus:border-[#0066cc] focus:ring-2 focus:ring-[#0066cc]/15 transition-all resize-y min-h-[100px]"
+                  />
+                  <p className="text-[12px] text-[#6e6e73]">
+                    Tell us the exact steps or pain point so we can build it right.
+                  </p>
+                </div>
+              </div>
+            </section>
+
+            <FormSafetyPromise message="Your contact details and feedback are kept strictly confidential and never sold or shared with third parties." />
           </div>
 
-          {/* Email */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-zinc-500 uppercase tracking-wider ml-1">Email Address</label>
-            <input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@example.com"
-              className="w-full text-sm border-2 border-zinc-200 bg-white focus:bg-white focus:border-primary/50 focus:ring-2 focus:ring-primary/20 rounded-xl p-3 outline-none transition-all"
-            />
-          </div>
-
-          {/* Feature Name */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-zinc-500 uppercase tracking-wider ml-1">Feature Name</label>
-            <input
-              type="text"
-              required
-              value={featureName}
-              onChange={(e) => setFeatureName(e.target.value)}
-              placeholder="e.g., Auto-reply to Stories"
-              className="w-full text-sm border-2 border-zinc-200 bg-white focus:bg-white focus:border-primary/50 focus:ring-2 focus:ring-primary/20 rounded-xl p-3 outline-none transition-all"
-            />
-          </div>
-
-          {/* Feature Description */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-zinc-500 uppercase tracking-wider ml-1">Description</label>
-            <textarea
-              required
-              rows={4}
-              value={featureDescription}
-              onChange={(e) => setFeatureDescription(e.target.value)}
-              placeholder="How would this feature work and how would it help you?"
-              className="w-full text-sm border-2 border-zinc-200 bg-white focus:bg-white focus:border-primary/50 focus:ring-2 focus:ring-primary/20 rounded-xl p-3 outline-none transition-all resize-none"
-            />
-          </div>
-
-          {/* Submit Button */}
-          <div className="pt-2">
+          {/* Sticky Footer */}
+          <div className="bg-white/95 backdrop-blur-md px-5 py-4 border-t border-[#e5e5ea] flex items-center justify-end gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 h-10 rounded-full text-[13px] font-medium text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-[#f5f5f7] transition-colors cursor-pointer"
+            >
+              Cancel
+            </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="w-full flex items-center justify-center gap-2 h-11 bg-primary text-white hover:bg-primary/90 rounded-xl text-sm font-bold transition-all shadow-md active:scale-[0.98] disabled:opacity-70 disabled:pointer-events-none"
+              className="px-5 h-10 rounded-full bg-[#0066cc] hover:bg-[#0077ed] text-white text-[13px] font-medium inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-55 cursor-pointer"
             >
               {isSubmitting ? (
                 <>
-                  <Loader2 className="size-4 animate-spin" /> Submitting...
+                  <Loader2 className="size-3.5 animate-spin" />
+                  <span>Sending...</span>
                 </>
               ) : (
                 <>
-                  <Send className="size-4" /> Send Suggestion
+                  <Send className="size-3.5" />
+                  <span>Send Suggestion</span>
                 </>
               )}
             </button>

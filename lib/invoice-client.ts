@@ -52,6 +52,85 @@ export function writeCachedCreatorSettings(userId: string, settings: any): void 
   writeJson(storageKey("creator_settings", userId), settings);
 }
 
+export type PaymentMethod = {
+  id: string;
+  bankName: string;
+  holderName: string;
+  accountNumber: string;
+  ifscCode: string;
+  accountType: "Savings" | "Current";
+  upiId?: string;
+  isDefault?: boolean;
+};
+
+export function extractPaymentMethods(creatorSettings: any): PaymentMethod[] {
+  const payout = creatorSettings?.payoutDetails || {};
+  const list = Array.isArray(payout.paymentMethods) ? payout.paymentMethods : [];
+  if (list.length > 0) {
+    return list.map((m: any, idx: number) => ({
+      id: String(m?.id || `bank_${idx}`),
+      bankName: String(m?.bankName || ""),
+      holderName: String(m?.holderName || creatorSettings?.creatorName || ""),
+      accountNumber: String(m?.accountNumber || ""),
+      ifscCode: String(m?.ifscCode || ""),
+      accountType: m?.accountType === "Current" ? "Current" : "Savings",
+      upiId: String(m?.upiId || ""),
+      isDefault: Boolean(m?.isDefault),
+    }));
+  }
+
+  if (payout.bankName || payout.accountNumber || payout.ifscCode) {
+    return [
+      {
+        id: "primary_bank",
+        bankName: String(payout.bankName || ""),
+        holderName: String(payout.holderName || creatorSettings?.creatorName || ""),
+        accountNumber: String(payout.accountNumber || ""),
+        ifscCode: String(payout.ifscCode || ""),
+        accountType: payout.accountType === "Current" ? "Current" : "Savings",
+        upiId: String(payout.upiId || ""),
+        isDefault: true,
+      },
+    ];
+  }
+  return [];
+}
+
+export function getDefaultPaymentMethod(creatorSettings: any): PaymentMethod | null {
+  const methods = extractPaymentMethods(creatorSettings);
+  return methods.find((m) => m.isDefault) || methods[0] || null;
+}
+
+export function buildPayoutPayload(
+  methods: PaymentMethod[],
+  taxAndMeta: { pan?: string; gstin?: string; signatureUrl?: string }
+) {
+  const normalized = methods.map((m, idx) => ({
+    ...m,
+    isDefault: methods.some((x) => x.isDefault) ? Boolean(m.isDefault) : idx === 0,
+  }));
+  const primary = normalized.find((m) => m.isDefault) || normalized[0];
+  return {
+    bankName: primary?.bankName || "",
+    holderName: primary?.holderName || "",
+    accountNumber: primary?.accountNumber || "",
+    ifscCode: primary?.ifscCode || "",
+    accountType: primary?.accountType || "Savings",
+    upiId: primary?.upiId || "",
+    pan: (taxAndMeta.pan || "").trim().toUpperCase(),
+    gstin: (taxAndMeta.gstin || "").trim().toUpperCase(),
+    signatureUrl: taxAndMeta.signatureUrl || "",
+    paymentMethods: normalized,
+  };
+}
+
+export function maskAccountNumber(accountNumber?: string): string {
+  const clean = String(accountNumber || "").trim();
+  if (!clean) return "—";
+  if (clean.length <= 4) return clean;
+  return `•••• ${clean.slice(-4)}`;
+}
+
 export function buildNextInvoiceNumber(existingInvoices: any[], _igUserName?: string): string {
   let maxSeq = 0;
   for (const inv of existingInvoices) {
@@ -66,15 +145,23 @@ export function buildNextInvoiceNumber(existingInvoices: any[], _igUserName?: st
   return `LMNGO-${String(nextSeq).padStart(4, "0")}`;
 }
 
+export function compareInvoicesNewestFirst(a: any, b: any): number {
+  const timeA = new Date(a?.createdAt || 0).getTime() || 0;
+  const timeB = new Date(b?.createdAt || 0).getTime() || 0;
+  if (timeB !== timeA) return timeB - timeA;
+  return String(b?.invoiceNumber || "").localeCompare(String(a?.invoiceNumber || ""), undefined, {
+    numeric: true,
+    sensitivity: "base",
+  });
+}
+
 export function createLocalInvoiceRecord(
   userId: string,
   payload: any,
   existingInvoices: any[]
 ): any {
   const invoiceNumber = payload.invoiceNumber || buildNextInvoiceNumber(existingInvoices, payload.igUserName);
-  const createdAt = payload.liveDate
-    ? new Date(payload.liveDate).toISOString()
-    : new Date().toISOString();
+  const createdAt = new Date().toISOString();
   const id =
     typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
       ? `local_${crypto.randomUUID()}`
@@ -104,7 +191,7 @@ export function mergeInvoicesLocalAndRemote(localList: any[], remoteList: any[])
     return !remoteIds.has(String(l.id)) && !remoteNumbers.has(l.invoiceNumber);
   });
 
-  return [...unsyncedLocal, ...remoteList];
+  return [...unsyncedLocal, ...remoteList].sort(compareInvoicesNewestFirst);
 }
 
 export async function invoiceApiFetch<T = any>(
