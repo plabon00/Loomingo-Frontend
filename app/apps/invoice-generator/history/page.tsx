@@ -12,6 +12,15 @@ import Link from "next/link";
 import { Input } from "@/components/ui/input";
 import { InvoiceHtmlPreview } from "@/components/invoice/InvoiceHtmlPreview";
 import { ScaledA4, buildInvoicePreviewData } from "@/components/invoice/ScaledInvoicePreview";
+import { downloadInvoicePdfInBrowser } from "@/lib/invoice-pdf";
+import {
+  invoiceApiFetch,
+  mergeInvoicesLocalAndRemote,
+  readCachedCreatorSettings,
+  readCachedInvoices,
+  writeCachedCreatorSettings,
+  writeCachedInvoices,
+} from "@/lib/invoice-client";
 
 type Invoice = {
   id: string;
@@ -36,6 +45,7 @@ export default function InvoiceHistory() {
   const [previewPdfUrl, setPreviewPdfUrl] = useState<string | null>(null);
   const [isPreviewLoading, setIsPreviewLoading] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
 
   // Edit Date state
   const [editingInvoice, setEditingInvoice] = useState<Invoice | null>(null);
@@ -50,18 +60,24 @@ export default function InvoiceHistory() {
         return;
       }
 
+      const cachedInv = readCachedInvoices(currentUser.uid);
+      const cachedSettings = readCachedCreatorSettings(currentUser.uid);
+      if (cachedInv.length > 0 || cachedSettings) {
+        if (cachedInv.length > 0) setInvoices(cachedInv);
+        if (cachedSettings) setCreatorSettings(cachedSettings);
+        setIsLoading(false);
+      }
+
       try {
-        const [invRes, settingsRes] = await Promise.all([
-          fetch(`${process.env.NEXT_PUBLIC_INVOICE_SERVICE_URL}/api/invoices?userId=${currentUser.uid}`),
-          fetch(`${process.env.NEXT_PUBLIC_INVOICE_SERVICE_URL}/api/creator/settings?userId=${currentUser.uid}`)
-        ]);
-        const data = await invRes.json();
-        if (invRes.ok && data.success && data.invoices) {
-          setInvoices(data.invoices);
+        const data = await invoiceApiFetch<{ invoices?: any[]; settings?: any }>(currentUser, "/bootstrap");
+        if (data.invoices) {
+          const merged = mergeInvoicesLocalAndRemote(readCachedInvoices(currentUser.uid), data.invoices);
+          setInvoices(merged);
+          writeCachedInvoices(currentUser.uid, merged);
         }
-        if (settingsRes.ok) {
-          const s = await settingsRes.json();
-          setCreatorSettings(s.settings || s.data);
+        if (data.settings) {
+          setCreatorSettings(data.settings);
+          writeCachedCreatorSettings(currentUser.uid, data.settings);
         }
       } catch (err) {
         console.error("Failed to load invoices", err);
@@ -77,44 +93,11 @@ export default function InvoiceHistory() {
     inv.invoiceNumber.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
-  const fetchPdfBlobUrl = async (invoiceId: string) => {
-    const res = await fetch(`${process.env.NEXT_PUBLIC_INVOICE_SERVICE_URL}/api/invoices/download?id=${invoiceId}`);
-    const data = await res.json();
-    if (res.ok && data.pdfBase64) {
-      const binaryString = window.atob(data.pdfBase64);
-      const bytes = new Uint8Array(binaryString.length);
-      for (let i = 0; i < binaryString.length; i++) {
-        bytes[i] = binaryString.charCodeAt(i);
-      }
-      const blob = new Blob([bytes], { type: "application/pdf" });
-      return URL.createObjectURL(blob);
-    }
-    return null;
-  };
-
   const openPreview = async (inv: Invoice) => {
     setSelectedInvoice(inv);
     setPreviewPdfUrl(null);
-
-    // Prefer the client-side HTML render: scales to fit any screen (mobile-safe).
-    const data = buildInvoicePreviewData(inv);
-    if (data) {
-      setPreviewData(data);
-      setIsPreviewLoading(false);
-      return;
-    }
-
-    setPreviewData(null);
-    setIsPreviewLoading(true);
-    try {
-      const url = await fetchPdfBlobUrl(inv.id);
-      if (url) setPreviewPdfUrl(url);
-    } catch (e) {
-      alert("Failed to load PDF preview");
-      setSelectedInvoice(null);
-    } finally {
-      setIsPreviewLoading(false);
-    }
+    setPreviewData(buildInvoicePreviewData(inv));
+    setIsPreviewLoading(false);
   };
 
   const closePreview = () => {
@@ -124,43 +107,54 @@ export default function InvoiceHistory() {
     setPreviewPdfUrl(null);
   };
 
+  const downloadAnyInvoice = async (inv: Invoice) => {
+    const structured = buildInvoicePreviewData(inv);
+    if (!structured) return false;
+    await downloadInvoicePdfInBrowser({
+      invoiceData: structured.invoiceData,
+      lineItems: structured.lineItems,
+      creatorSettings,
+      fileName: inv.invoiceNumber || `Invoice_${Date.now()}`,
+    });
+    return true;
+  };
+
   const handleDownload = async () => {
     if (!selectedInvoice) return;
     setIsDownloading(true);
     try {
-      let url = previewPdfUrl;
-      if (!url) {
-        url = await fetchPdfBlobUrl(selectedInvoice.id);
-        if (url) setPreviewPdfUrl(url);
-      }
-      if (url) {
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = `${selectedInvoice.invoiceNumber}.pdf`;
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-      } else {
-        alert("Could not prepare the PDF. Please try again.");
-      }
+      const ok = await downloadAnyInvoice(selectedInvoice);
+      if (!ok) alert("Could not prepare the PDF. Please try again.");
     } catch {
-      alert("Network error downloading the PDF.");
+      alert("Error generating PDF in browser.");
     } finally {
       setIsDownloading(false);
+    }
+  };
+
+  const handleDirectDownload = async (inv: Invoice) => {
+    setDownloadingId(inv.id);
+    try {
+      const ok = await downloadAnyInvoice(inv);
+      if (!ok) alert("Could not prepare the PDF. Please try again.");
+    } catch {
+      alert("Error generating PDF in browser.");
+    } finally {
+      setDownloadingId(null);
     }
   };
 
   const handleDelete = async (inv: Invoice) => {
     if (!user || !confirm(`Delete invoice ${inv.invoiceNumber}? This cannot be undone.`)) return;
     try {
-      const res = await fetch(`${process.env.NEXT_PUBLIC_INVOICE_SERVICE_URL}/api/invoices?id=${inv.id}&userId=${user.uid}`, { method: "DELETE" });
-      if (res.ok) {
-        setInvoices(prev => prev.filter(i => i.id !== inv.id));
-      } else {
-        alert("Failed to delete invoice.");
+      if (!String(inv.id).startsWith("local_")) {
+        await invoiceApiFetch(user, `/invoices/${inv.id}`, { method: "DELETE" });
       }
+      const next = invoices.filter((i) => i.id !== inv.id);
+      setInvoices(next);
+      writeCachedInvoices(user.uid, next);
     } catch {
-      alert("Network error deleting invoice.");
+      alert("Failed to delete invoice.");
     }
   };
 
@@ -174,23 +168,28 @@ export default function InvoiceHistory() {
     if (!user || !editingInvoice || !editDate) return;
     setIsSavingDate(true);
     try {
-      const res = await fetch(`${process.env.NEXT_PUBLIC_INVOICE_SERVICE_URL}/api/invoices?id=${editingInvoice.id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId: user.uid, createdAt: new Date(editDate).toISOString() })
-      });
-      if (res.ok) {
-        const newDate = new Date(editDate).toISOString();
-        setInvoices(prev => prev.map(i => i.id === editingInvoice.id ? { ...i, createdAt: newDate } : i));
-        if (selectedInvoice?.id === editingInvoice.id) {
-          setSelectedInvoice(prev => prev ? { ...prev, createdAt: newDate } : prev);
-        }
-        setEditingInvoice(null);
-      } else {
-        alert("Failed to update the invoice date.");
+      const newDate = new Date(editDate).toISOString();
+      let updatedInv: any = null;
+      if (!String(editingInvoice.id).startsWith("local_")) {
+        const res = await invoiceApiFetch<{ invoice: any }>(user, `/invoices/${editingInvoice.id}`, {
+          method: "PUT",
+          body: JSON.stringify({ createdAt: newDate, liveDate: editDate }),
+        });
+        updatedInv = res?.invoice || null;
       }
+      const next = invoices.map((i) =>
+        i.id === editingInvoice.id
+          ? updatedInv || { ...i, createdAt: newDate, invoiceData: i.invoiceData ? { ...i.invoiceData, liveDate: editDate } : i.invoiceData }
+          : i
+      );
+      setInvoices(next);
+      writeCachedInvoices(user.uid, next);
+      if (selectedInvoice?.id === editingInvoice.id) {
+        setSelectedInvoice((prev) => (prev ? (updatedInv || { ...prev, createdAt: newDate }) : prev));
+      }
+      setEditingInvoice(null);
     } catch {
-      alert("Network error updating the invoice date.");
+      alert("Failed to update the invoice date.");
     } finally {
       setIsSavingDate(false);
     }
@@ -272,11 +271,12 @@ export default function InvoiceHistory() {
                               <Edit3 className="size-4.5" />
                             </button>
                             <button
-                              onClick={(e) => { e.stopPropagation(); openPreview(inv); }}
-                              className="inline-flex items-center justify-center p-2 text-zinc-500 hover:text-[var(--apple-blue)] hover:bg-[#eaf3fd] rounded-lg transition-colors"
-                              title="View & Download PDF"
+                              onClick={(e) => { e.stopPropagation(); handleDirectDownload(inv); }}
+                              disabled={downloadingId === inv.id}
+                              className="inline-flex items-center justify-center p-2 text-zinc-500 hover:text-[var(--apple-blue)] hover:bg-[#eaf3fd] rounded-lg transition-colors disabled:opacity-50"
+                              title="Download PDF"
                             >
-                              <FileDown className="size-5" />
+                              {downloadingId === inv.id ? <Loader2 className="size-5 animate-spin" /> : <FileDown className="size-5" />}
                             </button>
                             <button
                               onClick={(e) => { e.stopPropagation(); handleDelete(inv); }}
@@ -309,11 +309,12 @@ export default function InvoiceHistory() {
                           <Edit3 className="size-4" />
                         </button>
                         <button
-                          onClick={(e) => { e.stopPropagation(); openPreview(inv); }}
-                          className="p-2 text-zinc-500 hover:text-[var(--apple-blue)] hover:bg-[#eaf3fd] rounded-lg transition-colors"
-                          title="View & Download PDF"
+                          onClick={(e) => { e.stopPropagation(); handleDirectDownload(inv); }}
+                          disabled={downloadingId === inv.id}
+                          className="p-2 text-zinc-500 hover:text-[var(--apple-blue)] hover:bg-[#eaf3fd] rounded-lg transition-colors disabled:opacity-50"
+                          title="Download PDF"
                         >
-                          <FileDown className="size-4" />
+                          {downloadingId === inv.id ? <Loader2 className="size-4 animate-spin" /> : <FileDown className="size-4" />}
                         </button>
                         <button
                           onClick={(e) => { e.stopPropagation(); handleDelete(inv); }}

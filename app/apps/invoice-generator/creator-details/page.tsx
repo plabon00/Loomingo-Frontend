@@ -19,6 +19,11 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Toaster, toast } from "sonner";
 import { ArrowLeft, Loader2, Save, User as UserIcon, Building, QrCode, UploadCloud, CheckCircle2, Eye, EyeOff, Edit3, Lock } from "lucide-react";
+import {
+  invoiceApiFetch,
+  readCachedCreatorSettings,
+  writeCachedCreatorSettings,
+} from "@/lib/invoice-client";
 
 // 1. Zod Schema
 const settingsSchema = z.object({
@@ -86,43 +91,54 @@ export default function CreatorSettings() {
     const unsub = onAuthStateChanged(auth, async (currentUser) => {
       setUser(currentUser);
       if (currentUser) {
-        // Load existing settings
-        try {
-          const res = await fetch(`${process.env.NEXT_PUBLIC_INVOICE_SERVICE_URL}/api/creator/settings?userId=${currentUser.uid}`);
-          if (res.ok) {
-            const data = await res.json();
-            if (data.data) {
-              const s = data.data;
-              const payout = s.payoutDetails || {};
-              reset({
-                creatorName: s.creatorName || currentUser.displayName || "",
-                creatorEmail: s.creatorEmail || currentUser.email || "",
-                creatorAddress: s.creatorAddress || "",
-                contactNumber: s.contactNumber || "",
-                igUserName: s.igUserName || "",
-                bankName: payout.bankName || "",
-                holderName: payout.holderName || "",
-                accountNumber: payout.accountNumber || "",
-                ifscCode: payout.ifscCode || "",
-                accountType: payout.accountType || "Savings",
-                upiId: payout.upiId || "",
-                signatureUrl: s.signatureUrl || payout.signatureUrl || "",
-              });
-              
-              if (s.signatureUrl || payout.signatureUrl) {
-                setPreviewImage(s.signatureUrl || payout.signatureUrl);
-              }
+        const applySettings = (s: any) => {
+          const payout = s.payoutDetails || {};
+          reset({
+            creatorName: s.creatorName || currentUser.displayName || "",
+            creatorEmail: s.creatorEmail || currentUser.email || "",
+            creatorAddress: s.creatorAddress || "",
+            contactNumber: s.contactNumber || "",
+            igUserName: s.igUserName || "",
+            bankName: payout.bankName || "",
+            holderName: payout.holderName || "",
+            accountNumber: payout.accountNumber || "",
+            ifscCode: payout.ifscCode || "",
+            accountType: payout.accountType || "Savings",
+            upiId: payout.upiId || "",
+            signatureUrl: s.signatureUrl || payout.signatureUrl || "",
+          });
 
-              if (s.creatorName) {
-                setIsEditingPersonal(false);
-                setIsEditingPayment(false);
-                setIsEditingSignature(false);
-              } else {
-                setIsEditingPersonal(true);
-                setIsEditingPayment(true);
-                setIsEditingSignature(true);
-              }
-            }
+          if (s.signatureUrl || payout.signatureUrl) {
+            setPreviewImage(s.signatureUrl || payout.signatureUrl);
+          }
+
+          if (s.creatorName) {
+            setIsEditingPersonal(false);
+            setIsEditingPayment(false);
+            setIsEditingSignature(false);
+          } else {
+            setIsEditingPersonal(true);
+            setIsEditingPayment(true);
+            setIsEditingSignature(true);
+          }
+        };
+
+        const cached = readCachedCreatorSettings(currentUser.uid);
+        if (cached) {
+          applySettings(cached);
+          setIsLoading(false);
+        }
+
+        try {
+          const data = await invoiceApiFetch<{ settings?: any }>(currentUser, "/settings");
+          const s = data?.settings;
+          if (s && s.creatorName) {
+            applySettings(s);
+            writeCachedCreatorSettings(currentUser.uid, s);
+          } else if (!cached) {
+            setIsEditingPersonal(true);
+            setIsEditingPayment(true);
+            setIsEditingSignature(true);
           }
         } catch (err) {
           console.error("Error loading settings", err);
@@ -202,20 +218,15 @@ export default function CreatorSettings() {
           }
         };
 
-        const res = await fetch(`${process.env.NEXT_PUBLIC_INVOICE_SERVICE_URL}/api/creator/settings`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload)
+        const res = await invoiceApiFetch<{ settings?: any }>(user, "/settings", {
+          method: "PUT",
+          body: JSON.stringify(payload),
         });
-
-        if (res.ok) {
-          toast.success("Creator Details Saved Successfully!");
-          setIsEditingPersonal(false);
-          setIsEditingPayment(false);
-          setIsEditingSignature(false);
-        } else {
-          toast.error("Failed to save to database.");
-        }
+        writeCachedCreatorSettings(user.uid, res?.settings || payload);
+        setIsEditingPersonal(false);
+        setIsEditingPayment(false);
+        setIsEditingSignature(false);
+        toast.success("Creator Details Saved Successfully!");
       } catch (err) {
         toast.error("Network error saving details.");
       }

@@ -15,6 +15,19 @@ import Link from "next/link";
 import { motion, AnimatePresence } from "motion/react";
 import { InvoiceHtmlPreview } from "@/components/invoice/InvoiceHtmlPreview";
 import { ScaledA4, TemplateThumbnail, buildInvoicePreviewData } from "@/components/invoice/ScaledInvoicePreview";
+import { downloadInvoicePdfInBrowser } from "@/lib/invoice-pdf";
+import {
+  buildNextInvoiceNumber,
+  createLocalInvoiceRecord,
+  invoiceApiFetch,
+  mergeInvoicesLocalAndRemote,
+  readCachedBrands,
+  readCachedCreatorSettings,
+  readCachedInvoices,
+  writeCachedBrands,
+  writeCachedCreatorSettings,
+  writeCachedInvoices,
+} from "@/lib/invoice-client";
 
 const TEMPLATES = [
   { id: 1, name: "Modern Teal" },
@@ -79,6 +92,7 @@ export default function InvoiceGeneratorDashboard() {
   const [isDownloading, setIsDownloading] = useState(false);
   const [previewInvoice, setPreviewInvoice] = useState<any>(null); // saved invoice record (null = wizard preview)
   const [selectedInvoiceNumber, setSelectedInvoiceNumber] = useState("");
+  const [downloadingInvoiceId, setDownloadingInvoiceId] = useState<string | null>(null);
 
   // Edit Date Modal
   const [editingInvoice, setEditingInvoice] = useState<any>(null);
@@ -120,7 +134,7 @@ export default function InvoiceGeneratorDashboard() {
     const unsub = onAuthStateChanged(auth, async (currentUser) => {
       setUser(currentUser);
       if (currentUser) {
-        fetchDashboardData(currentUser.uid);
+        fetchDashboardData(currentUser);
       } else {
         router.push("/");
       }
@@ -128,26 +142,37 @@ export default function InvoiceGeneratorDashboard() {
     return () => unsub();
   }, [router]);
 
-  const fetchDashboardData = async (userId: string) => {
-    try {
-      // Fetch Invoices, Brands, and Settings concurrently
-      const [invRes, brandRes, settingsRes] = await Promise.all([
-        fetch(`${process.env.NEXT_PUBLIC_INVOICE_SERVICE_URL}/api/invoices?userId=${userId}`),
-        fetch(`${process.env.NEXT_PUBLIC_INVOICE_SERVICE_URL}/api/brands?userId=${userId}`),
-        fetch(`${process.env.NEXT_PUBLIC_INVOICE_SERVICE_URL}/api/creator/settings?userId=${userId}`)
-      ]);
+  const fetchDashboardData = async (currentUser: User) => {
+    const userId = currentUser.uid;
+    const cachedInv = readCachedInvoices(userId);
+    const cachedBrands = readCachedBrands(userId);
+    const cachedSettings = readCachedCreatorSettings(userId);
 
-      if (invRes.ok) {
-        const data = await invRes.json();
-        setInvoices(data.invoices || []);
-      }
-      if (brandRes.ok) {
-        const data = await brandRes.json();
-        setBrands(data.brands || []);
-      }
-      if (settingsRes.ok) {
-        const data = await settingsRes.json();
-        setCreatorSettings(data.settings || data.data);
+    if (cachedInv.length > 0 || cachedBrands.length > 0 || cachedSettings) {
+      if (cachedInv.length > 0) setInvoices(cachedInv);
+      if (cachedBrands.length > 0) setBrands(cachedBrands);
+      if (cachedSettings) setCreatorSettings(cachedSettings);
+      setIsLoading(false);
+    }
+
+    try {
+      const data = await invoiceApiFetch<{
+        invoices?: any[];
+        brands?: any[];
+        settings?: any;
+      }>(currentUser, "/bootstrap");
+
+      const merged = mergeInvoicesLocalAndRemote(readCachedInvoices(userId), data.invoices || []);
+      setInvoices(merged);
+      writeCachedInvoices(userId, merged);
+
+      const brandList = data.brands || [];
+      setBrands(brandList);
+      writeCachedBrands(userId, brandList);
+
+      if (data.settings) {
+        setCreatorSettings(data.settings);
+        writeCachedCreatorSettings(userId, data.settings);
       }
     } catch (err) {
       console.error("Error fetching dashboard data", err);
@@ -156,66 +181,33 @@ export default function InvoiceGeneratorDashboard() {
     }
   };
 
-  const fetchPdfBlobUrl = async (invoiceId: string) => {
-    const res = await fetch(`${process.env.NEXT_PUBLIC_INVOICE_SERVICE_URL}/api/invoices/download?id=${invoiceId}`);
-    const data = await res.json();
-    if (res.ok && data.pdfBase64) {
-      const binaryString = window.atob(data.pdfBase64);
-      const bytes = new Uint8Array(binaryString.length);
-      for (let i = 0; i < binaryString.length; i++) {
-        bytes[i] = binaryString.charCodeAt(i);
-      }
-      const blob = new Blob([bytes], { type: "application/pdf" });
-      return URL.createObjectURL(blob);
-    }
-    return null;
-  };
-
   const openPreviewFromHistory = async (inv: any) => {
     setSelectedInvoiceNumber(inv.invoiceNumber);
     setPreviewInvoice(inv);
     setPreviewPdfUrl(null);
     setIsPreviewModalOpen(true);
 
-    // Prefer the client-side HTML render: it scales to fit any screen.
     const data = buildInvoicePreviewData(inv);
-    if (data) {
-      setPreviewData(data);
-      setIsPreviewLoading(false);
-      return;
-    }
-
-    // Fallback: fetch the stored PDF.
-    setPreviewData(null);
-    setIsPreviewLoading(true);
-    try {
-      const url = await fetchPdfBlobUrl(inv.id);
-      setPreviewPdfUrl(url);
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setIsPreviewLoading(false);
-    }
+    setPreviewData(data);
+    setIsPreviewLoading(false);
   };
 
   const handleBrandDelete = async () => {
     if (!editingBrand?.id || !user) return;
     setIsDeletingBrand(true);
     try {
-      const res = await fetch(`${process.env.NEXT_PUBLIC_INVOICE_SERVICE_URL}/api/brands?id=${editingBrand.id}`, {
-        method: "DELETE"
-      });
-      if (res.ok) {
-        setShowDeleteConfirm(false);
-        setIsBrandModalOpen(false);
-        fetchDashboardData(user.uid);
-        toast.success("Brand deleted successfully!");
-      } else {
-        toast.error("Failed to delete brand. Please try again.");
+      if (!String(editingBrand.id).startsWith("local_")) {
+        await invoiceApiFetch(user, `/brands/${editingBrand.id}`, { method: "DELETE" });
       }
+      const updatedBrands = brands.filter((b) => b.id !== editingBrand.id);
+      setBrands(updatedBrands);
+      writeCachedBrands(user.uid, updatedBrands);
+      setShowDeleteConfirm(false);
+      setIsBrandModalOpen(false);
+      toast.success("Brand deleted successfully!");
     } catch (e) {
       console.error(e);
-      toast.error("An error occurred while deleting the brand.");
+      toast.error("Failed to delete brand. Please try again.");
     } finally {
       setIsDeletingBrand(false);
     }
@@ -241,43 +233,44 @@ export default function InvoiceGeneratorDashboard() {
   const handleDownloadPreview = async () => {
     setIsDownloading(true);
     try {
-      let url = previewPdfUrl;
-      if (!url) {
-        if (previewInvoice?.id) {
-          url = await fetchPdfBlobUrl(previewInvoice.id);
-        } else if (user) {
-          // Wizard preview: generate the PDF on demand.
-          const invoiceData = buildWizardPayload();
-          const res = await fetch(`${process.env.NEXT_PUBLIC_INVOICE_SERVICE_URL}/api/invoices/generate`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ userId: user.uid, preview: true, invoiceData })
-          });
-          const data = await res.json();
-          if (res.ok && data.success && data.pdfBase64) {
-            const binaryString = window.atob(data.pdfBase64);
-            const bytes = new Uint8Array(binaryString.length);
-            for (let i = 0; i < binaryString.length; i++) { bytes[i] = binaryString.charCodeAt(i); }
-            url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
-          } else if (res.ok && data.pdfUrl) {
-            url = data.pdfUrl;
-          }
-        }
-        if (url) setPreviewPdfUrl(url);
+      if (previewData) {
+        await downloadInvoicePdfInBrowser({
+          invoiceData: previewData.invoiceData,
+          lineItems: previewData.lineItems,
+          creatorSettings,
+          fileName: selectedInvoiceNumber || previewData.invoiceData?.invoiceNumber || `Invoice_${Date.now()}`,
+        });
+        return;
       }
-      if (url) {
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = `Invoice_${selectedInvoiceNumber || Date.now()}.pdf`;
-        a.click();
-      } else {
-        toast.error("Could not prepare the PDF. Please try again.");
-      }
+      toast.error("Invoice line items unavailable for PDF rendering.");
     } catch (e) {
       console.error(e);
-      toast.error("Network error preparing the PDF.");
+      toast.error("Failed to generate PDF in browser.");
     } finally {
       setIsDownloading(false);
+    }
+  };
+
+  const handleDirectDownload = async (inv: any) => {
+    const id = inv?.id || inv?.invoiceNumber;
+    setDownloadingInvoiceId(id);
+    try {
+      const data = buildInvoicePreviewData(inv);
+      if (data) {
+        await downloadInvoicePdfInBrowser({
+          invoiceData: data.invoiceData,
+          lineItems: data.lineItems,
+          creatorSettings,
+          fileName: inv.invoiceNumber || `Invoice_${Date.now()}`,
+        });
+        return;
+      }
+      toast.error("Could not prepare this invoice PDF.");
+    } catch (e) {
+      console.error(e);
+      toast.error("Failed to download PDF.");
+    } finally {
+      setDownloadingInvoiceId(null);
     }
   };
 
@@ -350,10 +343,11 @@ export default function InvoiceGeneratorDashboard() {
     setFormErrors([]);
 
     const payload = buildWizardPayload();
+    const previewNumber = buildNextInvoiceNumber(invoices, payload.igUserName);
     setPreviewInvoice(null);
     setPreviewPdfUrl(null);
-    setSelectedInvoiceNumber("New_Invoice");
-    setPreviewData({ invoiceData: payload, lineItems: payload.lineItems });
+    setSelectedInvoiceNumber(previewNumber);
+    setPreviewData({ invoiceData: { ...payload, invoiceNumber: previewNumber }, lineItems: payload.lineItems });
     setIsPreviewLoading(false);
     setIsPreviewModalOpen(true);
   };
@@ -363,27 +357,30 @@ export default function InvoiceGeneratorDashboard() {
     setIsSaving(true);
     try {
       const invoiceData = buildWizardPayload();
+      const localRecord = createLocalInvoiceRecord(user.uid, invoiceData, invoices);
 
-      const res = await fetch(`${process.env.NEXT_PUBLIC_INVOICE_SERVICE_URL}/api/invoices/generate`, {
+      const optimisticList = [localRecord, ...invoices];
+      setInvoices(optimisticList);
+      writeCachedInvoices(user.uid, optimisticList);
+      setIsWizardOpen(false);
+      toast.success(`Invoice Generated: ${localRecord.invoiceNumber}`);
+
+      // Persist structured invoice metadata directly to Loomingo's Spring Boot PostgreSQL backend
+      void invoiceApiFetch<{ success: boolean; invoice: any }>(user, "/invoices", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          userId: user.uid,
-          preview: false,
-          invoiceData
+        body: JSON.stringify({ invoiceData: localRecord.invoiceData }),
+      })
+        .then((res) => {
+          if (!res?.invoice) return;
+          const reconciled = readCachedInvoices(user.uid).map((item) =>
+            item.id === localRecord.id ? res.invoice : item
+          );
+          setInvoices(reconciled);
+          writeCachedInvoices(user.uid, reconciled);
         })
-      });
-      const data = await res.json();
-
-      if (res.ok && data.success) {
-        toast.success(`Invoice Saved: ${data.invoiceNumber}`);
-        setIsWizardOpen(false);
-        fetchDashboardData(user.uid);
-      } else {
-        toast.error("Failed to save invoice.");
-      }
-    } catch (err) {
-      toast.error("Network error saving invoice.");
+        .catch(() => {
+          toast.error("Saved locally on this device; database sync failed.");
+        });
     } finally {
       setIsSaving(false);
     }
@@ -399,20 +396,30 @@ export default function InvoiceGeneratorDashboard() {
     if (!user || !editingInvoice || !editDate) return;
     setIsSavingDate(true);
     try {
-      const res = await fetch(`${process.env.NEXT_PUBLIC_INVOICE_SERVICE_URL}/api/invoices?id=${editingInvoice.id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId: user.uid, createdAt: new Date(editDate).toISOString() })
-      });
-      if (res.ok) {
-        setInvoices(prev => prev.map(i => i.id === editingInvoice.id ? { ...i, createdAt: new Date(editDate).toISOString() } : i));
-        setEditingInvoice(null);
-        toast.success("Invoice date updated successfully.");
-      } else {
-        toast.error("Failed to update date.");
+      const nextIso = new Date(editDate).toISOString();
+      let updatedFromServer: any = null;
+      if (!String(editingInvoice.id).startsWith("local_")) {
+        const res = await invoiceApiFetch<{ invoice: any }>(user, `/invoices/${editingInvoice.id}`, {
+          method: "PUT",
+          body: JSON.stringify({ createdAt: nextIso, liveDate: editDate }),
+        });
+        updatedFromServer = res?.invoice || null;
       }
-    } catch (err) {
-      toast.error("Network error updating date.");
+      const nextInvoices = invoices.map((i) =>
+        i.id === editingInvoice.id
+          ? updatedFromServer || {
+              ...i,
+              createdAt: nextIso,
+              invoiceData: i.invoiceData ? { ...i.invoiceData, liveDate: editDate } : i.invoiceData,
+            }
+          : i
+      );
+      setInvoices(nextInvoices);
+      writeCachedInvoices(user.uid, nextInvoices);
+      setEditingInvoice(null);
+      toast.success("Invoice date updated successfully.");
+    } catch {
+      toast.error("Failed to update invoice date.");
     } finally {
       setIsSavingDate(false);
     }
@@ -423,29 +430,30 @@ export default function InvoiceGeneratorDashboard() {
     setIsSavingBrand(true);
     try {
       const isNew = !editingBrand.id;
-      const res = await fetch(`${process.env.NEXT_PUBLIC_INVOICE_SERVICE_URL}/api/brands${!isNew ? `?id=${editingBrand.id}` : ''}`, {
-        method: isNew ? "POST" : "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          userId: user.uid,
-          name: editingBrand.name,
-          address: editingBrand.address,
-          gstin: editingBrand.gstin,
-          pan: editingBrand.pan,
-          contact: editingBrand.contact,
-          email: editingBrand.email
-        })
-      });
-      if (res.ok) {
-        setIsBrandModalOpen(false);
-        fetchDashboardData(user.uid);
-        toast.success(isNew ? "Brand created successfully!" : "Brand updated successfully!");
-      } else {
-        toast.error("Failed to save brand. Please try again.");
-      }
+      const body = {
+        name: editingBrand.name,
+        address: editingBrand.address,
+        gstin: editingBrand.gstin,
+        pan: editingBrand.pan,
+        contact: editingBrand.contact,
+        email: editingBrand.email,
+      };
+      const res = await invoiceApiFetch<{ brand: any }>(
+        user,
+        isNew ? "/brands" : `/brands/${editingBrand.id}`,
+        { method: isNew ? "POST" : "PUT", body: JSON.stringify(body) }
+      );
+      const savedBrand = res?.brand || { ...editingBrand, id: editingBrand.id || `local_brand_${Date.now()}` };
+      const nextBrands = isNew
+        ? [savedBrand, ...brands]
+        : brands.map((b) => (b.id === editingBrand.id ? savedBrand : b));
+      setBrands(nextBrands);
+      writeCachedBrands(user.uid, nextBrands);
+      setIsBrandModalOpen(false);
+      toast.success(isNew ? "Brand created successfully!" : "Brand updated successfully!");
     } catch (e) {
       console.error(e);
-      toast.error("An error occurred while saving the brand.");
+      toast.error("Failed to save brand. Please try again.");
     } finally {
       setIsSavingBrand(false);
     }
@@ -627,17 +635,31 @@ export default function InvoiceGeneratorDashboard() {
                             <div className="absolute inset-0 bg-gradient-to-t from-white/70 via-transparent to-transparent" />
                           </div>
                           <div className="p-3">
-                            <div className="flex items-center justify-between gap-2 mb-1">
+                            <div className="flex items-center justify-between gap-1 mb-1">
                               <span className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded truncate" style={{ backgroundColor: "#1d1d1f0d", color: INK }}>{inv.invoiceNumber}</span>
-                              <button
-                                onClick={(e) => { e.stopPropagation(); openEditDate(inv); }}
-                                title="Edit invoice date"
-                                className="shrink-0 p-1.5 rounded-full bg-[var(--apple-surface-alt)] text-zinc-600 hover:text-white transition-colors cursor-pointer"
-                                onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = INK)}
-                                onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "")}
-                              >
-                                <Edit3 className="size-3" />
-                              </button>
+                              <div className="flex items-center gap-0.5 shrink-0">
+                                <button
+                                  onClick={(e) => { e.stopPropagation(); handleDirectDownload(inv); }}
+                                  disabled={downloadingInvoiceId === (inv.id || inv.invoiceNumber)}
+                                  title="Download PDF"
+                                  className="shrink-0 p-1.5 rounded-full bg-[var(--apple-surface-alt)] text-zinc-600 hover:text-[var(--apple-blue)] transition-colors cursor-pointer disabled:opacity-50"
+                                >
+                                  {downloadingInvoiceId === (inv.id || inv.invoiceNumber) ? (
+                                    <Loader2 className="size-3 animate-spin" />
+                                  ) : (
+                                    <FileDown className="size-3" />
+                                  )}
+                                </button>
+                                <button
+                                  onClick={(e) => { e.stopPropagation(); openEditDate(inv); }}
+                                  title="Edit invoice date"
+                                  className="shrink-0 p-1.5 rounded-full bg-[var(--apple-surface-alt)] text-zinc-600 hover:text-white transition-colors cursor-pointer"
+                                  onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = INK)}
+                                  onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "")}
+                                >
+                                  <Edit3 className="size-3" />
+                                </button>
+                              </div>
                             </div>
                             <h3 onClick={() => openPreviewFromHistory(inv)} className="font-bold text-sm text-zinc-950 truncate cursor-pointer">{inv.brandName}</h3>
                             <p className="text-[11px] text-zinc-500 truncate">{inv.campaignName || 'No Campaign Name'}</p>

@@ -57,6 +57,17 @@ const calculateTotal = (items: LineItem[]) => {
   return items.reduce((sum, item) => sum + (item.price * (item.quantity || 1)), 0).toFixed(2);
 };
 
+const formatInvoiceDate = (liveDate?: string) => {
+  if (!liveDate) return new Date().toLocaleDateString();
+  const d = new Date(liveDate);
+  return isNaN(d.getTime()) ? new Date().toLocaleDateString() : d.toLocaleDateString();
+};
+
+const formatInvoiceNo = (invoiceData: InvoiceData) => {
+  if (invoiceData.invoiceNumber) return invoiceData.invoiceNumber;
+  return invoiceData.igUserName ? `${invoiceData.igUserName.substring(0, 3).toUpperCase()}-001` : 'INV-001';
+};
+
 // Universal Components
 const Watermark = () => {
   return null;
@@ -87,10 +98,10 @@ const Template1 = ({ invoiceData, lineItems, creatorSettings }: Props) => {
           <h1 className="text-4xl font-light text-[#129b9e] tracking-widest">INVOICE</h1>
           <div className="border border-gray-800 w-40 text-[10px]">
             <div className="border-b border-gray-800 px-2 py-1">
-              Date: {invoiceData.liveDate ? new Date(invoiceData.liveDate).toLocaleDateString() : new Date().toLocaleDateString()}
+              Date: {formatInvoiceDate(invoiceData.liveDate)}
             </div>
             <div className="px-2 py-1">
-              Invoice No: {invoiceData.igUserName ? `${invoiceData.igUserName.substring(0,3).toUpperCase()}-001` : 'INV-001'}
+              Invoice No: {formatInvoiceNo(invoiceData)}
             </div>
           </div>
         </div>
@@ -210,8 +221,8 @@ const Template2 = ({ invoiceData, lineItems, creatorSettings }: Props) => {
             {invoiceData.gstin && <p className="text-[10px] leading-relaxed">GSTIN: {invoiceData.gstin}</p>}
           </div>
           <div className="w-[45%] text-right">
-            <p className="text-[10px] leading-relaxed">INVOICE NO: {invoiceData.igUserName ? `${invoiceData.igUserName.substring(0,3).toUpperCase()}-001` : 'INV-001'}</p>
-            <p className="text-[10px] leading-relaxed">DATE: {new Date().toLocaleDateString()}</p>
+            <p className="text-[10px] leading-relaxed">INVOICE NO: {formatInvoiceNo(invoiceData)}</p>
+            <p className="text-[10px] leading-relaxed">DATE: {formatInvoiceDate(invoiceData.liveDate)}</p>
             <p className="text-[10px] leading-relaxed">DUE DATE: Upon Receipt</p>
           </div>
         </div>
@@ -323,8 +334,8 @@ const Template3 = ({ invoiceData, lineItems, creatorSettings }: Props) => {
             {invoiceData.contact && <p className="text-[10px] leading-relaxed">Contact: {invoiceData.contact}</p>}
           </div>
           <div className="w-[45%] text-right">
-            <p className="text-[10px] leading-relaxed">INVOICE NO: {invoiceData.igUserName ? `${invoiceData.igUserName.substring(0,3).toUpperCase()}-001` : 'INV-001'}</p>
-            <p className="text-[10px] leading-relaxed">DATE: {new Date().toLocaleDateString()}</p>
+            <p className="text-[10px] leading-relaxed">INVOICE NO: {formatInvoiceNo(invoiceData)}</p>
+            <p className="text-[10px] leading-relaxed">DATE: {formatInvoiceDate(invoiceData.liveDate)}</p>
           </div>
         </div>
 
@@ -445,7 +456,7 @@ const Template4 = ({ invoiceData, lineItems, creatorSettings }: Props) => {
           </div>
         </div>
 
-        <p className="text-xs text-gray-600 mb-5">Date: {new Date().toLocaleDateString()}</p>
+        <p className="text-xs text-gray-600 mb-5">Date: {formatInvoiceDate(invoiceData.liveDate)}</p>
 
         <div className="w-full border-t border-gray-300 mb-8">
           <div className="flex bg-[#0f4c81] text-white py-2 px-2">
@@ -538,11 +549,11 @@ const Template5 = ({ invoiceData, lineItems, creatorSettings }: Props) => {
           <div className="w-[45%] flex flex-col items-end">
             <div className="flex mb-1">
               <p className="text-xs font-bold w-20">Invoice#</p>
-              <p className="text-[10px] text-gray-700 w-20 text-right">{invoiceData.invoiceNumber || 'INV-001'}</p>
+              <p className="text-[10px] text-gray-700 w-20 text-right">{formatInvoiceNo(invoiceData)}</p>
             </div>
             <div className="flex">
               <p className="text-xs font-bold w-20">Date</p>
-              <p className="text-[10px] text-gray-700 w-20 text-right">{new Date().toLocaleDateString()}</p>
+              <p className="text-[10px] text-gray-700 w-20 text-right">{formatInvoiceDate(invoiceData.liveDate)}</p>
             </div>
           </div>
         </div>
@@ -647,10 +658,10 @@ const Template6 = ({ invoiceData, lineItems, creatorSettings }: Props) => {
       <div className="px-10 pb-10 relative z-10 pt-4">
         <div className="flex justify-between items-end mb-5 -mt-5">
           <h1 className="text-3xl font-black tracking-tighter text-gray-900">INVOICE</h1>
-          <p className="text-base font-bold text-gray-900 tracking-wider">#{invoiceData.invoiceNumber || 'INV-001'}</p>
+          <p className="text-base font-bold text-gray-900 tracking-wider">#{formatInvoiceNo(invoiceData)}</p>
         </div>
 
-        <p className="text-[10px] mb-5"><span className="font-bold">Date:</span> {new Date().toLocaleDateString()}</p>
+        <p className="text-[10px] mb-5"><span className="font-bold">Date:</span> {formatInvoiceDate(invoiceData.liveDate)}</p>
 
         <div className="flex justify-between mb-5">
           <div className="w-[45%]">
