@@ -26,16 +26,20 @@ import {
   Check,
   Landmark,
   Star,
+  QrCode,
 } from "lucide-react";
 import {
   PaymentMethod,
+  UpiPaymentAccount,
   buildPayoutPayload,
   extractPaymentMethods,
+  extractUpiAccounts,
   invoiceApiFetch,
   maskAccountNumber,
   readCachedCreatorSettings,
   writeCachedCreatorSettings,
 } from "@/lib/invoice-client";
+import { isValidUpiId } from "@/lib/upi-qr";
 
 const profileSchema = z.object({
   creatorName: z.string().min(2, "Enter your creator or business name (at least 2 characters)."),
@@ -63,13 +67,20 @@ const EMPTY_BANK: Omit<PaymentMethod, "id"> = {
   isDefault: false,
 };
 
+const EMPTY_UPI: Omit<UpiPaymentAccount, "id"> = {
+  upiId: "",
+  payeeName: "",
+  note: "",
+  isDefault: false,
+};
+
 export default function CreatorSettings() {
   const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<"personal" | "payment" | "signature">("personal");
+  const [activeTab, setActiveTab] = useState<"personal" | "payment" | "upi" | "signature">("personal");
   const [isEditingPersonal, setIsEditingPersonal] = useState(false);
   const [isEditingSignature, setIsEditingSignature] = useState(false);
 
@@ -83,6 +94,12 @@ export default function CreatorSettings() {
   const [showDraftAccountNum, setShowDraftAccountNum] = useState(false);
   const [revealedBankIds, setRevealedBankIds] = useState<Record<string, boolean>>({});
   const [bankError, setBankError] = useState<string | null>(null);
+
+  // Multiple UPI IDs state
+  const [upiAccounts, setUpiAccounts] = useState<UpiPaymentAccount[]>([]);
+  const [editingUpiId, setEditingUpiId] = useState<string | null>(null); // "new" or existing upi id
+  const [upiDraft, setUpiDraft] = useState<Omit<UpiPaymentAccount, "id">>(EMPTY_UPI);
+  const [upiError, setUpiError] = useState<string | null>(null);
 
   const {
     register,
@@ -108,7 +125,9 @@ export default function CreatorSettings() {
   const applySettings = (s: any, currentUser: User) => {
     const payout = s?.payoutDetails || {};
     const methods = extractPaymentMethods(s);
+    const upis = extractUpiAccounts(s);
     setPaymentMethods(methods);
+    setUpiAccounts(upis);
 
     reset({
       creatorName: s?.creatorName || currentUser.displayName || "",
@@ -174,7 +193,8 @@ export default function CreatorSettings() {
   const persistSettings = async (
     nextProfile: ProfileFormValues,
     nextMethods: PaymentMethod[],
-    successMessage: string
+    successMessage: string,
+    nextUpis: UpiPaymentAccount[] = upiAccounts
   ) => {
     if (!user) return false;
     setIsSaving(true);
@@ -183,6 +203,7 @@ export default function CreatorSettings() {
         pan: nextProfile.pan,
         gstin: nextProfile.gstin,
         signatureUrl: nextProfile.signatureUrl,
+        upiAccounts: nextUpis,
       });
 
       const payload = {
@@ -203,6 +224,7 @@ export default function CreatorSettings() {
       const saved = res?.settings || payload;
       writeCachedCreatorSettings(user.uid, saved);
       setPaymentMethods(extractPaymentMethods(saved));
+      setUpiAccounts(extractUpiAccounts(saved));
       toast.success(successMessage);
       return true;
     } catch (err: any) {
@@ -357,6 +379,86 @@ export default function CreatorSettings() {
     await persistSettings(getValues(), remaining, "Bank account removed");
   };
 
+  // --- UPI ID Handlers ---
+  const openAddUpi = () => {
+    const vals = getValues();
+    setUpiDraft({
+      ...EMPTY_UPI,
+      payeeName: vals.creatorName || "",
+      isDefault: upiAccounts.length === 0,
+    });
+    setUpiError(null);
+    setEditingUpiId("new");
+  };
+
+  const openEditUpi = (upi: UpiPaymentAccount) => {
+    setUpiDraft({
+      upiId: upi.upiId,
+      payeeName: upi.payeeName,
+      note: upi.note || "",
+      isDefault: Boolean(upi.isDefault),
+    });
+    setUpiError(null);
+    setEditingUpiId(upi.id);
+  };
+
+  const handleSaveUpiDraft = async () => {
+    const cleanUpi = upiDraft.upiId.trim();
+    const cleanPayee = upiDraft.payeeName.trim();
+    if (!isValidUpiId(cleanUpi)) {
+      setUpiError("Enter a valid UPI ID (for example: yourname@okicici or creator@ybl).");
+      return;
+    }
+    if (cleanPayee.length < 2) {
+      setUpiError("Enter the UPI payee / display name shown in payment apps.");
+      return;
+    }
+    setUpiError(null);
+
+    const isNew = editingUpiId === "new";
+    const id = isNew ? `upi_${Date.now()}` : (editingUpiId as string);
+    const makeDefault = upiDraft.isDefault || upiAccounts.length === 0;
+
+    const updatedItem: UpiPaymentAccount = {
+      id,
+      upiId: cleanUpi,
+      payeeName: cleanPayee,
+      note: upiDraft.note?.trim() || "",
+      isDefault: makeDefault,
+    };
+
+    const nextList = isNew
+      ? [...upiAccounts.map((u) => (makeDefault ? { ...u, isDefault: false } : u)), updatedItem]
+      : upiAccounts.map((u) => {
+          if (u.id === id) return updatedItem;
+          return makeDefault ? { ...u, isDefault: false } : u;
+        });
+
+    const ok = await persistSettings(
+      getValues(),
+      paymentMethods,
+      isNew ? "UPI ID added" : "UPI ID updated",
+      nextList
+    );
+    if (ok) {
+      setEditingUpiId(null);
+    }
+  };
+
+  const handleSetDefaultUpi = async (upiIdKey: string) => {
+    const nextList = upiAccounts.map((u) => ({ ...u, isDefault: u.id === upiIdKey }));
+    await persistSettings(getValues(), paymentMethods, "Default UPI ID updated", nextList);
+  };
+
+  const handleDeleteUpi = async (upi: UpiPaymentAccount) => {
+    if (!window.confirm(`Remove UPI ID ${upi.upiId}?`)) return;
+    const remaining = upiAccounts.filter((u) => u.id !== upi.id);
+    if (remaining.length > 0 && !remaining.some((u) => u.isDefault)) {
+      remaining[0] = { ...remaining[0], isDefault: true };
+    }
+    await persistSettings(getValues(), paymentMethods, "UPI ID removed", remaining);
+  };
+
   if (isLoading || !user) {
     return (
       <div className="min-h-[100dvh] flex items-center justify-center bg-[#f5f5f7]">
@@ -398,12 +500,13 @@ export default function CreatorSettings() {
             <div
               role="tablist"
               aria-label="Creator settings sections"
-              className="grid grid-cols-3 p-1 rounded-xl bg-[#f5f5f7] border border-[#e5e5ea]"
+              className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 rounded-xl bg-[#f5f5f7] border border-[#e5e5ea]"
             >
               {(
                 [
                   { id: "personal", label: "Profile & Tax" },
                   { id: "payment", label: `Banks (${paymentMethods.length})` },
+                  { id: "upi", label: `UPI IDs (${upiAccounts.length})` },
                   { id: "signature", label: "Signature" },
                 ] as const
               ).map((tab) => {
@@ -930,6 +1033,227 @@ export default function CreatorSettings() {
 
               <BankPrivacyCallout />
               <FormSafetyPromise message="Only you can access your payout bank records in our database. Brands can only use these details to transfer earnings to you." />
+            </div>
+          )}
+
+          {/* TAB 2B: MULTIPLE UPI IDS */}
+          {activeTab === "upi" && (
+            <div className="space-y-6">
+              <section>
+                <div className="flex items-center justify-between px-1 mb-2">
+                  <h2 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[#6e6e73]">
+                    Saved UPI Payment IDs
+                  </h2>
+                  {editingUpiId === null && (
+                    <button
+                      type="button"
+                      onClick={openAddUpi}
+                      className="inline-flex items-center gap-1 text-[13px] font-medium text-[#1d1d1f] hover:text-[#4b4b50] hover:underline cursor-pointer"
+                    >
+                      <Plus className="size-3.5" /> Add UPI ID
+                    </button>
+                  )}
+                </div>
+
+                {upiAccounts.length === 0 ? (
+                  <div className="bg-white rounded-2xl border border-[#e5e5ea] shadow-[0_8px_24px_-16px_rgba(0,0,0,0.08)] p-8 text-center">
+                    <QrCode className="size-8 text-[#86868b] mx-auto mb-3" />
+                    <p className="text-[16px] font-medium text-[#1d1d1f]">No UPI IDs saved yet</p>
+                    <p className="text-[13px] text-[#6e6e73] mt-1 max-w-md mx-auto">
+                      Save one or more UPI IDs (e.g. GPay, PhonePe, Paytm, BHIM) so every INR invoice can attach a pre-filled Scan-to-Pay QR scanner.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="bg-white rounded-2xl border border-[#e5e5ea] shadow-[0_8px_24px_-16px_rgba(0,0,0,0.08)] divide-y divide-[#e5e5ea] overflow-hidden">
+                    {upiAccounts.map((upi) => (
+                      <div key={upi.id} className="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-[16px] font-semibold text-[#1d1d1f] font-mono">
+                              {upi.upiId}
+                            </span>
+                            {upi.isDefault && (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#ecfdf5] text-[#047857] border border-[#047857]/15">
+                                <Check className="size-3" /> Default
+                              </span>
+                            )}
+                          </div>
+
+                          <p className="text-[13px] text-[#4b4b50] truncate">
+                            Payee Name: <span className="font-medium text-[#1d1d1f]">{upi.payeeName}</span>
+                          </p>
+                          {upi.note ? (
+                            <p className="text-[12px] text-[#6e6e73] truncate">
+                              Default Note: <span className="text-[#1d1d1f]">{upi.note}</span>
+                            </p>
+                          ) : (
+                            <p className="text-[12px] text-[#86868b]">
+                              Note auto-fills with Campaign Name &amp; Invoice Number on new invoices.
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                          {!upi.isDefault && (
+                            <button
+                              type="button"
+                              disabled={isSaving}
+                              onClick={() => handleSetDefaultUpi(upi.id)}
+                              title="Use this UPI ID by default on new invoices"
+                              className="h-8 px-3 rounded-full border border-[#d2d2d7] bg-white text-[12px] font-medium text-[#1d1d1f] hover:bg-[#f5f5f7] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                            >
+                              <Star className="size-3.5 text-[#047857]" />
+                              Set Default
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={isSaving}
+                            onClick={() => openEditUpi(upi)}
+                            className="h-8 px-3 rounded-full border border-[#d2d2d7] bg-white text-[12px] font-medium text-[#1d1d1f] hover:bg-[#f5f5f7] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          >
+                            <Edit3 className="size-3.5" />
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isSaving}
+                            onClick={() => handleDeleteUpi(upi)}
+                            title="Remove UPI ID"
+                            className="size-8 rounded-full border border-[#e5e5ea] bg-white text-[#6e6e73] hover:text-[#dc2626] hover:border-[#fecaca] inline-flex items-center justify-center cursor-pointer disabled:opacity-50"
+                          >
+                            <Trash2 className="size-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <p className="text-[12px] text-[#6e6e73] px-1 mt-2 leading-relaxed">
+                  You can keep multiple UPI IDs (personal, business, or different bank handles) and switch or customize any of them when creating a new invoice.
+                </p>
+              </section>
+
+              {editingUpiId === null && (
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={openAddUpi}
+                    className="w-full h-12 rounded-full bg-[#1d1d1f] hover:bg-[#333336] text-white text-[15px] font-medium inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  >
+                    <Plus className="size-4" />
+                    Add UPI ID
+                  </button>
+                  <p className="text-center text-[12px] text-[#6e6e73]">
+                    Creates an instant NPCI UPI QR scanner pre-filled with the exact INR invoice total.
+                  </p>
+                </div>
+              )}
+
+              {editingUpiId !== null && (
+                <section className="space-y-3">
+                  <div className="px-1">
+                    <h2 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[#6e6e73]">
+                      {editingUpiId === "new" ? "New UPI Payment ID" : "Edit UPI Payment ID"}
+                    </h2>
+                  </div>
+
+                  <div className="bg-white rounded-2xl border border-[#e5e5ea] divide-y divide-[#e5e5ea] overflow-hidden">
+                    <div className="p-4 sm:px-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div className="space-y-1.5">
+                        <label className="text-[13px] font-medium text-[#1d1d1f] block">
+                          UPI ID (VPA) <span className="text-[#dc2626]">*</span>
+                        </label>
+                        <Input
+                          value={upiDraft.upiId}
+                          onChange={(e) => setUpiDraft({ ...upiDraft, upiId: e.target.value.trim() })}
+                          placeholder="yourname@okicici"
+                          className={`${appleInputCls} font-mono`}
+                        />
+                        <p className="text-[12px] text-[#6e6e73]">
+                          Works with GPay, PhonePe, Paytm, BHIM, CRED, and all UPI bank apps.
+                        </p>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="text-[13px] font-medium text-[#1d1d1f] block">
+                          UPI Payee / Account Name <span className="text-[#dc2626]">*</span>
+                        </label>
+                        <Input
+                          value={upiDraft.payeeName}
+                          onChange={(e) => setUpiDraft({ ...upiDraft, payeeName: e.target.value })}
+                          placeholder="Name shown in UPI app"
+                          className={appleInputCls}
+                        />
+                        <p className="text-[12px] text-[#6e6e73]">
+                          Displayed inside the payer&apos;s UPI confirmation screen alongside the invoice amount.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="p-4 sm:px-5 space-y-1.5">
+                      <label className="text-[13px] font-medium text-[#1d1d1f] block">
+                        UPI Remark / Label <span className="text-[#86868b] font-normal">(Optional)</span>
+                      </label>
+                      <Input
+                        value={upiDraft.note || ""}
+                        onChange={(e) => setUpiDraft({ ...upiDraft, note: e.target.value })}
+                        placeholder="e.g. Primary HDFC UPI"
+                        maxLength={60}
+                        className={appleInputCls}
+                      />
+                      <p className="text-[12px] text-[#6e6e73]">
+                        Internal label to tell your saved UPI IDs apart. Invoice QR notes always pre-fill with Campaign Name &amp; Invoice Number.
+                      </p>
+                    </div>
+
+                    <label className="p-4 sm:px-5 flex items-start gap-3 cursor-pointer hover:bg-[#fafafc]">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(upiDraft.isDefault)}
+                        onChange={(e) => setUpiDraft({ ...upiDraft, isDefault: e.target.checked })}
+                        className="mt-1 size-4 accent-[#1d1d1f] rounded"
+                      />
+                      <div>
+                        <p className="text-[14px] font-medium text-[#1d1d1f]">Set as Default UPI ID</p>
+                        <p className="text-[12px] text-[#6e6e73]">
+                          Automatically selected to generate the Scan-to-Pay UPI QR on new INR invoices.
+                        </p>
+                      </div>
+                    </label>
+                  </div>
+
+                  {upiError && (
+                    <div className="rounded-xl bg-[#fef2f2] border border-[#fecaca] px-4 py-3 text-[13px] text-[#dc2626]">
+                      {upiError}
+                    </div>
+                  )}
+
+                  <div className="flex flex-col sm:flex-row gap-3 pt-1">
+                    <button
+                      type="button"
+                      disabled={isSaving}
+                      onClick={handleSaveUpiDraft}
+                      className="flex-1 h-11 rounded-full bg-[#1d1d1f] hover:bg-[#333336] text-white text-[14px] font-medium inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
+                    >
+                      {isSaving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
+                      {editingUpiId === "new" ? "Save UPI ID" : "Update UPI ID"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSaving}
+                      onClick={() => setEditingUpiId(null)}
+                      className="sm:w-32 h-11 rounded-full border border-[#d2d2d7] bg-white text-[#1d1d1f] text-[14px] font-medium hover:bg-[#f5f5f7] cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </section>
+              )}
+
+              <BankPrivacyCallout />
+              <FormSafetyPromise message="Your UPI IDs can only receive payments from scanning brands. Loomingo never stores UPI PINs or initiates debits." />
             </div>
           )}
 

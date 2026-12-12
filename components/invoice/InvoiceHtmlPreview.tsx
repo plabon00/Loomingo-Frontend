@@ -1,4 +1,6 @@
 import React from 'react';
+import { resolveInvoiceUpiDetails } from '@/lib/upi-qr';
+import { UpiQrCodeBlock } from './UpiQrCodeBlock';
 
 type InvoiceData = {
   templateId: number;
@@ -15,6 +17,7 @@ type InvoiceData = {
   campaignName: string;
   deliverables?: string;
   paymentDetails?: any;
+  upiPaymentUrl?: string | null;
 };
 
 type LineItem = {
@@ -91,6 +94,7 @@ const Template1 = ({ invoiceData, lineItems, creatorSettings }: Props) => {
   const creatorTax = creatorSettings?.payoutDetails || {};
   const payout = invoiceData.paymentDetails || creatorTax;
   const cs = creatorSettings || {};
+  const upi = resolveInvoiceUpiDetails(invoiceData, lineItems, creatorSettings);
 
   return (
     <div className="bg-white p-8 relative min-h-full font-sans text-gray-800 text-xs">
@@ -174,7 +178,16 @@ const Template1 = ({ invoiceData, lineItems, creatorSettings }: Props) => {
           </div>
         </div>
 
-        <div className="flex justify-end mt-4 mb-2">
+        <div className="flex justify-between items-end mt-4 mb-2 gap-4">
+          <div>
+            {upi.upiPaymentUrl && (
+              <UpiQrCodeBlock
+                upiPaymentUrl={upi.upiPaymentUrl}
+                upiId={upi.upiId}
+                size={108}
+              />
+            )}
+          </div>
           <div className="w-32 text-center">
             {(creatorSettings?.signatureUrl || payout.signatureUrl) ? (
               <img src={(creatorSettings?.signatureUrl || payout.signatureUrl)} alt="Signature" className="h-10 w-full object-contain border-b border-gray-800 mb-1" />
@@ -201,6 +214,7 @@ const Template2 = ({ invoiceData, lineItems, creatorSettings }: Props) => {
   const creatorTax = creatorSettings?.payoutDetails || {};
   const payout = invoiceData.paymentDetails || creatorTax;
   const cs = creatorSettings || {};
+  const upi = resolveInvoiceUpiDetails(invoiceData, lineItems, creatorSettings);
 
   return (
     <div className="bg-[#f7f4ec] p-8 relative min-h-full font-sans text-gray-900 text-xs">
@@ -284,7 +298,16 @@ const Template2 = ({ invoiceData, lineItems, creatorSettings }: Props) => {
           </div>
         </div>
 
-        <div className="flex justify-end mt-8 mb-10">
+        <div className="flex justify-between items-end mt-6 mb-8 gap-4">
+          <div>
+            {upi.upiPaymentUrl && (
+              <UpiQrCodeBlock
+                upiPaymentUrl={upi.upiPaymentUrl}
+                upiId={upi.upiId}
+                size={110}
+              />
+            )}
+          </div>
           <div className="w-32 text-center">
             {(creatorSettings?.signatureUrl || payout.signatureUrl) ? (
               <img src={(creatorSettings?.signatureUrl || payout.signatureUrl)} alt="Signature" className="h-10 w-full object-contain border-b border-gray-900 mb-1" />
@@ -312,6 +335,7 @@ const Template3 = ({ invoiceData, lineItems, creatorSettings }: Props) => {
   const creatorTax = creatorSettings?.payoutDetails || {};
   const payout = invoiceData.paymentDetails || creatorTax;
   const cs = creatorSettings || {};
+  const upi = resolveInvoiceUpiDetails(invoiceData, lineItems, creatorSettings);
 
   return (
     <div className="bg-white px-12 pt-20 pb-16 relative min-h-full font-sans text-gray-800 text-xs">
@@ -398,9 +422,18 @@ const Template3 = ({ invoiceData, lineItems, creatorSettings }: Props) => {
           </div>
         </div>
 
-        <div className="flex justify-between items-end mt-10">
-          <p className="text-base text-gray-900 w-1/2 font-serif italic">Thank you for your<br/>business!</p>
-          <div className="w-[40%] text-center flex flex-col items-center">
+        <div className="flex justify-between items-end mt-8 gap-4">
+          <p className="text-base text-gray-900 w-1/3 font-serif italic">Thank you for your<br/>business!</p>
+          {upi.upiPaymentUrl && (
+            <div className="flex justify-center">
+              <UpiQrCodeBlock
+                upiPaymentUrl={upi.upiPaymentUrl}
+                upiId={upi.upiId}
+                size={104}
+              />
+            </div>
+          )}
+          <div className="w-[34%] text-center flex flex-col items-center">
             {(creatorSettings?.signatureUrl || payout.signatureUrl) ? (
               <img src={(creatorSettings?.signatureUrl || payout.signatureUrl)} alt="Signature" className="h-10 w-32 object-contain border-b border-gray-900 mb-1" />
             ) : (
@@ -431,6 +464,7 @@ const Template4 = ({ invoiceData, lineItems, creatorSettings }: Props) => {
   const creatorTax = creatorSettings?.payoutDetails || {};
   const payout = invoiceData.paymentDetails || creatorTax;
   const cs = creatorSettings || {};
+  const upi = resolveInvoiceUpiDetails(invoiceData, lineItems, creatorSettings);
 
   return (
     <div className="bg-white relative min-h-full font-sans text-gray-800 text-xs flex flex-col">
@@ -494,16 +528,28 @@ const Template4 = ({ invoiceData, lineItems, creatorSettings }: Props) => {
           </div>
         </div>
 
-        <div className="flex justify-between items-end">
-          <div className="w-[45%]">
+        <div className="flex justify-between items-end gap-3">
+          <div className="w-[42%]">
             <p className="text-xs font-bold mb-1">Payment Information:</p>
             <p className="text-[11px] text-gray-600 leading-relaxed"><span className="font-bold">Bank: </span>{payout.bankName || cs.bankName}</p>
             <p className="text-[11px] text-gray-600 leading-relaxed"><span className="font-bold">Bank Holder: </span>{payout.holderName || cs.creatorName}</p>
             <p className="text-[11px] text-gray-600 leading-relaxed"><span className="font-bold">A/C no: </span>{payout.accountNumber || cs.accountNumber}</p>
             <p className="text-[11px] text-gray-600 leading-relaxed"><span className="font-bold">IFSC: </span>{payout.ifscCode || cs.ifscCode}</p>
             <p className="text-[11px] text-gray-600 leading-relaxed"><span className="font-bold">A/C Type: </span>{payout.accountType || cs.accountType}</p>
+            {(payout.upiId || cs.upiId || upi.upiId) && (
+              <p className="text-[11px] text-gray-600 leading-relaxed"><span className="font-bold">UPI ID: </span>{payout.upiId || cs.upiId || upi.upiId}</p>
+            )}
           </div>
-          <div className="w-[45%] flex flex-col items-center">
+          {upi.upiPaymentUrl && (
+            <div className="flex justify-center">
+              <UpiQrCodeBlock
+                upiPaymentUrl={upi.upiPaymentUrl}
+                upiId={upi.upiId}
+                size={104}
+              />
+            </div>
+          )}
+          <div className="w-[32%] flex flex-col items-center">
             <div className="w-32 text-center">
               {(creatorSettings?.signatureUrl || payout.signatureUrl) ? (
                 <img src={(creatorSettings?.signatureUrl || payout.signatureUrl)} alt="Signature" className="h-10 w-full object-contain border-b border-[#0f4c81] mb-1" />
@@ -530,6 +576,7 @@ const Template5 = ({ invoiceData, lineItems, creatorSettings }: Props) => {
   const creatorTax = creatorSettings?.payoutDetails || {};
   const payout = invoiceData.paymentDetails || creatorTax;
   const cs = creatorSettings || {};
+  const upi = resolveInvoiceUpiDetails(invoiceData, lineItems, creatorSettings);
 
   return (
     <div className="bg-white p-10 pb-20 relative min-h-full font-sans text-gray-800 text-xs">
@@ -626,8 +673,17 @@ const Template5 = ({ invoiceData, lineItems, creatorSettings }: Props) => {
           </div>
         </div>
 
-        <div className="flex justify-between items-end mt-10">
+        <div className="flex justify-between items-end mt-8 gap-4">
           <p className="text-sm text-gray-900 font-serif italic">Thank you for your business!</p>
+          {upi.upiPaymentUrl && (
+            <div className="flex justify-center">
+              <UpiQrCodeBlock
+                upiPaymentUrl={upi.upiPaymentUrl}
+                upiId={upi.upiId}
+                size={104}
+              />
+            </div>
+          )}
           <div className="w-36 text-center">
             {(creatorSettings?.signatureUrl || payout.signatureUrl) ? (
               <img src={(creatorSettings?.signatureUrl || payout.signatureUrl)} alt="Signature" className="h-10 w-full object-contain border-b border-[#cca63f] mb-1" />
@@ -659,6 +715,7 @@ const Template6 = ({ invoiceData, lineItems, creatorSettings }: Props) => {
   const creatorTax = creatorSettings?.payoutDetails || {};
   const payout = invoiceData.paymentDetails || creatorTax;
   const cs = creatorSettings || {};
+  const upi = resolveInvoiceUpiDetails(invoiceData, lineItems, creatorSettings);
 
   return (
     <div className="bg-white relative min-h-full font-sans text-gray-800 text-xs">
@@ -738,7 +795,16 @@ const Template6 = ({ invoiceData, lineItems, creatorSettings }: Props) => {
           <p className="text-xs font-bold">{symbol}{calculateTotal(lineItems)}</p>
         </div>
 
-        <div className="flex justify-end mb-8">
+        <div className="flex justify-between items-end mb-6 gap-4">
+          <div>
+            {upi.upiPaymentUrl && (
+              <UpiQrCodeBlock
+                upiPaymentUrl={upi.upiPaymentUrl}
+                upiId={upi.upiId}
+                size={108}
+              />
+            )}
+          </div>
           <div className="w-32 text-center">
             {(creatorSettings?.signatureUrl || payout.signatureUrl) ? (
               <img src={(creatorSettings?.signatureUrl || payout.signatureUrl)} alt="Signature" className="h-10 w-full object-contain border-b border-gray-800 mb-1" />
@@ -749,7 +815,7 @@ const Template6 = ({ invoiceData, lineItems, creatorSettings }: Props) => {
           </div>
         </div>
 
-        <div className="mb-8">
+        <div className="mb-6">
           <p className="text-[9px] font-bold mb-0.5">Payment Terms</p>
 
         </div>

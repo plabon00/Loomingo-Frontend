@@ -124,6 +124,12 @@ export function buildInvoicePreviewData(inv: any): { invoiceData: any; lineItems
       campaignName: d.campaignName || inv.campaignName || "",
       deliverables: d.deliverables || "",
       paymentDetails: d.paymentDetails || inv.paymentDetails || null,
+      upiPaymentUrl:
+        d.upiPaymentUrl ||
+        inv.upiPaymentUrl ||
+        d.paymentDetails?.upiPaymentUrl ||
+        inv.paymentDetails?.upiPaymentUrl ||
+        "",
     },
     lineItems,
   };

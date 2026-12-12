@@ -11,19 +11,27 @@ import { Input } from "@/components/ui/input";
 import { Toaster } from "@/components/ui/sonner";
 import { FormSafetyPromise } from "@/components/ui/privacy-promise";
 import { toast } from "sonner";
-import { Plus, Trash2, Settings, Loader2, FileDown, Check, X, Building, Megaphone, List, ChevronDown, ChevronRight, Calendar, Edit3, ArrowRight, ArrowLeft, Save, FileText, Search, Receipt, Landmark, AlertCircle, CheckCircle2 } from "lucide-react";
+import { Plus, Trash2, Settings, Loader2, FileDown, Check, X, Building, Megaphone, List, ChevronDown, ChevronRight, Calendar, Edit3, ArrowRight, ArrowLeft, Save, FileText, Search, Receipt, Landmark, AlertCircle, CheckCircle2, QrCode } from "lucide-react";
 import Link from "next/link";
 import { motion, AnimatePresence } from "motion/react";
 import { InvoiceHtmlPreview } from "@/components/invoice/InvoiceHtmlPreview";
 import { ScaledA4, TemplateThumbnail, buildInvoicePreviewData } from "@/components/invoice/ScaledInvoicePreview";
+import { UpiQrCodeBlock } from "@/components/invoice/UpiQrCodeBlock";
 import { downloadInvoicePdfInBrowser } from "@/lib/invoice-pdf";
 import {
+  buildDefaultInvoiceUpiNote,
+  buildUpiPaymentUri,
+} from "@/lib/upi-qr";
+import {
   PaymentMethod,
+  UpiPaymentAccount,
   buildNextInvoiceNumber,
   compareInvoicesNewestFirst,
   createLocalInvoiceRecord,
   extractPaymentMethods,
+  extractUpiAccounts,
   getDefaultPaymentMethod,
+  getDefaultUpiAccount,
   invoiceApiFetch,
   maskAccountNumber,
   mergeInvoicesLocalAndRemote,
@@ -41,8 +49,91 @@ const TEMPLATES = [
   { id: 3, name: "Teal Ribbon" },
   { id: 4, name: "Blue Wave" },
   { id: 5, name: "Minimal Gold" },
-  { id: 6, name: "Dark Professional" },
+  { id: 6, name: "Dark Pro" },
 ];
+
+function TemplateMiniWireframe({ templateId }: { templateId: number }) {
+  const isBeige = templateId === 2;
+  const headerColor =
+    templateId === 1
+      ? "#129b9e"
+      : templateId === 2
+        ? "#1f2937"
+        : templateId === 3
+          ? "#329c9e"
+          : templateId === 4
+            ? "#0f4c81"
+            : templateId === 5
+              ? "#cca63f"
+              : "#18181b";
+
+  return (
+    <div
+      className={`w-full aspect-[3/4] rounded-md border overflow-hidden relative flex flex-col justify-between p-1.5 ${
+        isBeige ? "bg-[#f7f4ec] border-[#e6decb]" : "bg-white border-[#e5e5ea]"
+      }`}
+    >
+      {/* Rough top banner / header geometry */}
+      <div>
+        {templateId === 6 ? (
+          <div className="-mx-1.5 -mt-1.5 mb-1.5 h-3.5 bg-[#18181b] px-1.5 flex items-center justify-between">
+            <span className="h-1 w-5 rounded-full bg-white/80" />
+            <span className="h-1 w-2.5 rounded-full bg-white/50" />
+          </div>
+        ) : templateId === 3 || templateId === 4 ? (
+          <div
+            className="-mx-1.5 -mt-1.5 mb-1.5 h-2.5 px-1.5 flex items-center justify-between"
+            style={{
+              backgroundColor: headerColor,
+              borderBottomRightRadius: templateId === 4 ? "8px" : "0px",
+            }}
+          >
+            <span className="h-1 w-4 rounded-full bg-white/80" />
+          </div>
+        ) : (
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="h-1.5 w-6 rounded-sm" style={{ backgroundColor: headerColor }} />
+            <span className="h-1 w-3 rounded-full bg-[#d4d4d8]" />
+          </div>
+        )}
+
+        {/* Rough invoice line skeleton */}
+        <div className="space-y-1">
+          <div className="h-1 w-3/4 rounded-full bg-[#e4e4e7]" />
+          <div className="h-1 w-1/2 rounded-full bg-[#e4e4e7]" />
+          <div
+            className="mt-1.5 h-2 rounded-[2px] w-full"
+            style={{
+              backgroundColor: isBeige ? "#ebe4d2" : "#f4f4f5",
+              borderTop: `1px solid ${headerColor}`,
+            }}
+          />
+          <div className="h-1 w-full rounded-full bg-[#f4f4f5]" />
+          <div className="h-1 w-5/6 rounded-full bg-[#f4f4f5]" />
+        </div>
+      </div>
+
+      {/* Rough bottom QR + signature / ribbon footer */}
+      <div>
+        <div className="flex items-end justify-between gap-1 mb-0.5">
+          <div className="size-2.5 border border-[#18181b]/70 bg-white grid grid-cols-2 gap-[1px] p-[1px]">
+            <span className="bg-[#18181b]" />
+            <span className="bg-transparent" />
+            <span className="bg-transparent" />
+            <span className="bg-[#18181b]" />
+          </div>
+          <div className="w-4 h-[2px] rounded-full" style={{ backgroundColor: headerColor }} />
+        </div>
+        {(templateId === 3 || templateId === 4 || templateId === 5) && (
+          <div
+            className="-mx-1.5 -mb-1.5 mt-1 h-1.5"
+            style={{ backgroundColor: templateId === 5 ? "#e3c565" : headerColor }}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
 
 const DELIVERABLE_OPTIONS = ["Instagram Reel", "Instagram Story", "YouTube Video", "YouTube Short", "Static Post", "Carousel Post", "Other"];
 const ITEM_TYPES = ["Reels + Story", "Reels", "Story", "Ad Rights", "Others"];
@@ -153,8 +244,47 @@ export default function InvoiceGeneratorDashboard() {
   const [showOtherDeliverableInput, setShowOtherDeliverableInput] = useState(false);
   const [selectedPaymentId, setSelectedPaymentId] = useState<string>("");
 
+  // UPI QR Payment state (per invoice)
+  const [includeUpiQr, setIncludeUpiQr] = useState<boolean>(true);
+  const [selectedUpiId, setSelectedUpiId] = useState<string>("");
+  const [upiAddress, setUpiAddress] = useState<string>("");
+  const [upiPayeeName, setUpiPayeeName] = useState<string>("");
+  const [upiNote, setUpiNote] = useState<string>("");
+  const [upiNoteEditedManually, setUpiNoteEditedManually] = useState<boolean>(false);
+
   const [lineItems, setLineItems] = useState([
     { no: 1, type: "Reels", name: "Instagram Reel", quantity: 1, price: 0, adRightsFrom: "", adRightsTo: "", adRightsYear: new Date().getFullYear().toString() }
+  ]);
+
+  useEffect(() => {
+    if (!isWizardOpen) return;
+    const savedUpis = extractUpiAccounts(creatorSettings);
+    const matchedUpi = savedUpis.find((u) => u.id === selectedUpiId) || getDefaultUpiAccount(creatorSettings);
+    if (matchedUpi && !upiAddress) {
+      setSelectedUpiId(matchedUpi.id);
+      setUpiAddress(matchedUpi.upiId);
+      setUpiPayeeName(matchedUpi.payeeName || creatorSettings?.creatorName || "");
+    }
+    if (upiNoteEditedManually) return;
+    const draftInvNumber = buildNextInvoiceNumber(
+      invoices,
+      formData.igUserName || creatorSettings?.igUserName
+    );
+    setUpiNote(
+      buildDefaultInvoiceUpiNote({
+        campaignName: formData.campaignName,
+        invoiceNumber: draftInvNumber,
+      })
+    );
+  }, [
+    isWizardOpen,
+    upiNoteEditedManually,
+    formData.campaignName,
+    formData.igUserName,
+    selectedUpiId,
+    upiAddress,
+    creatorSettings,
+    invoices,
   ]);
 
   useEffect(() => {
@@ -260,11 +390,58 @@ export default function InvoiceGeneratorDashboard() {
       getDefaultPaymentMethod(creatorSettings) ||
       null;
 
+    const draftInvNumber = buildNextInvoiceNumber(
+      invoices,
+      formData.igUserName || creatorSettings?.igUserName
+    );
+    const totalAmount = formattedLineItems.reduce(
+      (sum, item) => sum + Number(item?.price || 0) * Number(item?.quantity || 1),
+      0
+    );
+    const cleanUpi = upiAddress.trim();
+    const cleanPayee =
+      upiPayeeName.trim() ||
+      chosenBank?.holderName ||
+      creatorSettings?.creatorName ||
+      "Creator";
+    const cleanNote =
+      upiNote.trim() ||
+      buildDefaultInvoiceUpiNote({
+        campaignName: formData.campaignName,
+        invoiceNumber: draftInvNumber,
+      });
+
+    const isInr = String(formData.currency || "INR").toUpperCase() === "INR";
+    const upiPaymentUrl =
+      includeUpiQr && isInr && cleanUpi.includes("@")
+        ? buildUpiPaymentUri({
+            upiId: cleanUpi,
+            payeeName: cleanPayee,
+            amount: totalAmount,
+            currency: formData.currency,
+            note: cleanNote,
+            invoiceNumber: draftInvNumber,
+          })
+        : null;
+
+    const paymentDetailsPayload =
+      chosenBank || upiPaymentUrl || !includeUpiQr
+        ? {
+            ...(chosenBank || {}),
+            includeUpiQr: Boolean(includeUpiQr && upiPaymentUrl),
+            upiId: cleanUpi || chosenBank?.upiId || "",
+            upiPayeeName: cleanPayee,
+            upiNote: cleanNote,
+            ...(upiPaymentUrl ? { upiPaymentUrl } : {}),
+          }
+        : null;
+
     return {
       ...formData,
       deliverables: finalDeliverables,
       lineItems: formattedLineItems,
-      paymentDetails: chosenBank,
+      paymentDetails: paymentDetailsPayload,
+      ...(upiPaymentUrl ? { upiPaymentUrl } : {}),
     };
   };
 
@@ -520,6 +697,19 @@ export default function InvoiceGeneratorDashboard() {
     setShowOtherDeliverableInput(false);
     const defaultBank = getDefaultPaymentMethod(creatorSettings);
     setSelectedPaymentId(defaultBank?.id || "");
+    const defaultUpi = getDefaultUpiAccount(creatorSettings);
+    const nextInvNum = buildNextInvoiceNumber(invoices, creatorSettings?.igUserName || "");
+    setSelectedUpiId(defaultUpi?.id || "");
+    setUpiAddress(defaultUpi?.upiId || defaultBank?.upiId || "");
+    setUpiPayeeName(defaultUpi?.payeeName || defaultBank?.holderName || creatorSettings?.creatorName || "");
+    setUpiNoteEditedManually(false);
+    setUpiNote(
+      buildDefaultInvoiceUpiNote({
+        campaignName: "",
+        invoiceNumber: nextInvNum,
+      })
+    );
+    setIncludeUpiQr(true);
     setLineItems([{ no: 1, type: "Reels", name: "Instagram Reel Content & Promotion", quantity: 1, price: 0, adRightsFrom: "", adRightsTo: "", adRightsYear: new Date().getFullYear().toString() }]);
     setWizardStep(1);
     setIsWizardOpen(true);
@@ -1536,50 +1726,48 @@ export default function InvoiceGeneratorDashboard() {
                       transition={{ duration: 0.18 }}
                       className="space-y-6"
                     >
-                      {/* Section 1: Template & Currency */}
+                      {/* Section 1: PDF Template */}
                       <section>
-                        <h4 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[#6e6e73] px-1 mb-2">
-                          Invoice Style &amp; Currency
-                        </h4>
-                        <div className="bg-white rounded-2xl border border-[#e5e5ea] divide-y divide-[#e5e5ea] overflow-hidden">
-                          <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4">
-                            <div className="min-w-0">
-                              <label className="text-[14px] font-medium text-[#1d1d1f] block">PDF Template</label>
-                              <p className="text-[12px] text-[#6e6e73]">Visual design used when generating your PDF.</p>
-                            </div>
-                            <div className="relative sm:w-52 shrink-0">
-                              <select
-                                className="w-full h-9 pl-3.5 pr-8 rounded-xl border border-[#d2d2d7] bg-[#f5f5f7] text-[13px] font-medium text-[#1d1d1f] outline-none appearance-none focus:border-[#1d1d1f] cursor-pointer"
-                                value={formData.templateId}
-                                onChange={(e) => setFormData({ ...formData, templateId: parseInt(e.target.value) })}
+                        <div className="flex items-center justify-between px-1 mb-1.5">
+                          <h4 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[#6e6e73]">
+                            Invoice Style
+                          </h4>
+                          <span className="text-[11px] font-medium text-[#1d1d1f]">
+                            {TEMPLATES.find((t) => t.id === formData.templateId)?.name || "Modern Teal"}
+                          </span>
+                        </div>
+                        <div className="bg-white rounded-2xl border border-[#e5e5ea] p-2.5 grid grid-cols-3 sm:grid-cols-6 gap-2 shadow-[0_6px_20px_-14px_rgba(0,0,0,0.06)]">
+                          {TEMPLATES.map((t) => {
+                            const selected = formData.templateId === t.id;
+                            return (
+                              <button
+                                key={t.id}
+                                type="button"
+                                onClick={() => setFormData({ ...formData, templateId: t.id })}
+                                className={`group relative flex flex-col items-center p-1.5 rounded-xl border transition-all cursor-pointer text-center ${
+                                  selected
+                                    ? "border-[#1d1d1f] bg-[#f5f5f7] ring-1 ring-[#1d1d1f]"
+                                    : "border-[#e5e5ea] bg-white hover:border-[#d2d2d7] hover:bg-[#fafafa]"
+                                }`}
                               >
-                                {TEMPLATES.map((t) => (
-                                  <option key={t.id} value={t.id}>{t.name}</option>
-                                ))}
-                              </select>
-                              <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 size-4 text-[#86868b] pointer-events-none" />
-                            </div>
-                          </div>
-
-                          <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4">
-                            <div className="min-w-0">
-                              <label className="text-[14px] font-medium text-[#1d1d1f] block">Billing Currency</label>
-                              <p className="text-[12px] text-[#6e6e73]">Currency symbol shown on every rate and the grand total.</p>
-                            </div>
-                            <div className="relative sm:w-52 shrink-0">
-                              <select
-                                className="w-full h-9 pl-3.5 pr-8 rounded-xl border border-[#d2d2d7] bg-[#f5f5f7] text-[13px] font-medium text-[#1d1d1f] outline-none appearance-none focus:border-[#1d1d1f] cursor-pointer"
-                                value={formData.currency}
-                                onChange={(e) => setFormData({ ...formData, currency: e.target.value })}
-                              >
-                                <option value="INR">🇮🇳 INR — Indian Rupee (₹)</option>
-                                <option value="USD">🇺🇸 USD — US Dollar ($)</option>
-                                <option value="EUR">🇪🇺 EUR — Euro (€)</option>
-                                <option value="AED">🇦🇪 AED — UAE Dirham</option>
-                              </select>
-                              <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 size-4 text-[#86868b] pointer-events-none" />
-                            </div>
-                          </div>
+                                {selected && (
+                                  <span className="absolute top-1 right-1 z-10 size-3.5 rounded-full bg-[#1d1d1f] text-white flex items-center justify-center shadow-xs">
+                                    <Check className="size-2.5 stroke-[2.5]" />
+                                  </span>
+                                )}
+                                <div className="w-11 sm:w-full max-w-[54px]">
+                                  <TemplateMiniWireframe templateId={t.id} />
+                                </div>
+                                <span
+                                  className={`mt-1 text-[10px] leading-tight truncate w-full ${
+                                    selected ? "font-semibold text-[#1d1d1f]" : "font-medium text-[#6e6e73]"
+                                  }`}
+                                >
+                                  {t.name}
+                                </span>
+                              </button>
+                            );
+                          })}
                         </div>
                       </section>
 
@@ -1664,6 +1852,205 @@ export default function InvoiceGeneratorDashboard() {
                         );
                       })()}
 
+                      {/* Section 2B: Scan-to-Pay UPI QR Scanner */}
+                      {(() => {
+                        const savedUpis: UpiPaymentAccount[] = extractUpiAccounts(creatorSettings);
+                        const isInr = String(formData.currency || "INR").toUpperCase() === "INR";
+                        const draftInvNumber = buildNextInvoiceNumber(
+                          invoices,
+                          formData.igUserName || creatorSettings?.igUserName
+                        );
+                        const draftTotal = lineItems.reduce(
+                          (sum, item) => sum + (Number(item?.price) || 0) * (Number(item?.quantity) || 1),
+                          0
+                        );
+                        const activeSavedUpi = savedUpis.find((u) => u.id === selectedUpiId) || null;
+                        const previewUpiUrl =
+                          includeUpiQr && isInr && upiAddress.trim().includes("@")
+                            ? buildUpiPaymentUri({
+                                upiId: upiAddress.trim(),
+                                payeeName: upiPayeeName.trim() || creatorSettings?.creatorName || "Creator",
+                                amount: draftTotal,
+                                currency: formData.currency,
+                                note: upiNote.trim(),
+                                invoiceNumber: draftInvNumber,
+                              })
+                            : null;
+
+                        return (
+                          <section>
+                            <div className="flex items-center justify-between px-1 mb-1.5">
+                              <h4 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[#6e6e73]">
+                                UPI Payment Scanner
+                              </h4>
+                              <Link
+                                href="/apps/invoice-generator/creator-details"
+                                className="text-[12px] font-medium text-[#1d1d1f] hover:text-[#4b4b50] hover:underline"
+                              >
+                                Manage UPI IDs
+                              </Link>
+                            </div>
+
+                            <div className="bg-white rounded-2xl border border-[#e5e5ea] p-3.5 space-y-2.5 shadow-[0_6px_20px_-14px_rgba(0,0,0,0.08)]">
+                              <label className="flex items-center justify-between gap-3 cursor-pointer">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <QrCode className="size-4 text-[#1d1d1f] shrink-0" />
+                                  <span className="text-[13px] font-medium text-[#1d1d1f] truncate">
+                                    Attach Scan-to-Pay UPI QR
+                                  </span>
+                                </div>
+                                <input
+                                  type="checkbox"
+                                  checked={includeUpiQr}
+                                  onChange={(e) => setIncludeUpiQr(e.target.checked)}
+                                  className="size-4 accent-[#1d1d1f] rounded shrink-0"
+                                />
+                              </label>
+
+                              {includeUpiQr && !isInr && (
+                                <p className="rounded-xl bg-[#fffbeb] px-3 py-2 text-[11px] text-[#92400e]">
+                                  UPI QR codes generate only for INR (₹) invoices.
+                                </p>
+                              )}
+
+                              {includeUpiQr && isInr && (
+                                <>
+                                  {savedUpis.length > 0 ? (
+                                    <div className="space-y-1.5">
+                                      <label className="text-[11px] font-medium text-[#6e6e73] block px-0.5">
+                                        Select Saved UPI ID
+                                      </label>
+                                      <div className="relative">
+                                        <select
+                                          value={selectedUpiId || savedUpis[0]?.id || ""}
+                                          onChange={(e) => {
+                                            const nextId = e.target.value;
+                                            setSelectedUpiId(nextId);
+                                            const chosen = savedUpis.find((u) => u.id === nextId);
+                                            if (chosen) {
+                                              setUpiAddress(chosen.upiId);
+                                              setUpiPayeeName(chosen.payeeName || creatorSettings?.creatorName || "");
+                                              if (!upiNoteEditedManually) {
+                                                setUpiNote(
+                                                  buildDefaultInvoiceUpiNote({
+                                                    campaignName: formData.campaignName,
+                                                    invoiceNumber: draftInvNumber,
+                                                  })
+                                                );
+                                              }
+                                            }
+                                          }}
+                                          className="w-full h-9 pl-3 pr-8 rounded-xl border border-[#d2d2d7] bg-white text-[13px] font-medium text-[#1d1d1f] outline-none appearance-none focus:border-[#1d1d1f] cursor-pointer"
+                                        >
+                                          {savedUpis.map((u) => (
+                                            <option key={u.id} value={u.id}>
+                                              {u.upiId} — {u.payeeName}
+                                              {u.isDefault ? " (Default)" : ""}
+                                            </option>
+                                          ))}
+                                        </select>
+                                        <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 size-3.5 text-[#86868b] pointer-events-none" />
+                                      </div>
+
+                                      <div className="rounded-xl bg-[#f5f5f7] border border-[#e5e5ea] px-3 py-2 flex items-center justify-between gap-2">
+                                        <div className="min-w-0 flex items-center gap-2 flex-wrap">
+                                          <span className="text-[11px] font-bold text-[#1d1d1f] font-mono truncate">
+                                            {upiAddress || "—"}
+                                          </span>
+                                          <span className="text-[10px] text-[#86868b]">•</span>
+                                          <span className="text-[11px] font-bold text-[#1d1d1f] truncate">
+                                            {upiPayeeName || creatorSettings?.creatorName || "—"}
+                                          </span>
+                                        </div>
+                                        {activeSavedUpi?.isDefault && (
+                                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-[#ecfdf5] text-[#047857] border border-[#047857]/15 shrink-0">
+                                            Default
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
+                                  ) : upiAddress ? (
+                                    <div className="rounded-xl bg-[#f5f5f7] border border-[#e5e5ea] px-3 py-2 flex items-center gap-2 flex-wrap">
+                                      <span className="text-[11px] font-bold text-[#1d1d1f] font-mono truncate">
+                                        {upiAddress}
+                                      </span>
+                                      <span className="text-[10px] text-[#86868b]">•</span>
+                                      <span className="text-[11px] font-bold text-[#1d1d1f] truncate">
+                                        {upiPayeeName || creatorSettings?.creatorName || "—"}
+                                      </span>
+                                    </div>
+                                  ) : (
+                                    <div className="rounded-xl bg-[#f5f5f7] px-3 py-2 flex items-center justify-between gap-2">
+                                      <span className="text-[12px] text-[#6e6e73]">
+                                        No saved UPI ID found.
+                                      </span>
+                                      <Link
+                                        href="/apps/invoice-generator/creator-details"
+                                        className="shrink-0 inline-flex items-center px-2.5 py-1 rounded-full bg-[#1d1d1f] text-white text-[11px] font-medium hover:bg-[#333336]"
+                                      >
+                                        Add UPI ID
+                                      </Link>
+                                    </div>
+                                  )}
+
+                                  <div className="flex items-center gap-2.5 pt-0.5">
+                                    {previewUpiUrl && (
+                                      <UpiQrCodeBlock
+                                        upiPaymentUrl={previewUpiUrl}
+                                        upiId={upiAddress.trim()}
+                                        size={56}
+                                        className="shrink-0"
+                                      />
+                                    )}
+                                    <div className="flex-1 min-w-0 space-y-1">
+                                      <div className="flex items-center justify-between gap-2">
+                                        <label className="text-[11px] font-medium text-[#6e6e73]">
+                                          UPI Note (Campaign &amp; Invoice No.)
+                                        </label>
+                                        {upiNoteEditedManually && (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setUpiNoteEditedManually(false);
+                                              setUpiNote(
+                                                buildDefaultInvoiceUpiNote({
+                                                  campaignName: formData.campaignName,
+                                                  invoiceNumber: draftInvNumber,
+                                                })
+                                              );
+                                            }}
+                                            className="text-[10px] font-medium text-[#1d1d1f] hover:underline cursor-pointer shrink-0"
+                                          >
+                                            Auto
+                                          </button>
+                                        )}
+                                      </div>
+                                      <Input
+                                        value={upiNote}
+                                        onChange={(e) => {
+                                          setUpiNoteEditedManually(true);
+                                          setUpiNote(e.target.value);
+                                        }}
+                                        placeholder={`Invoice ${draftInvNumber}`}
+                                        maxLength={50}
+                                        className="h-8 rounded-lg border-[var(--apple-hairline)] bg-white text-zinc-900 text-[12px] px-2.5 shadow-none"
+                                      />
+                                      {previewUpiUrl && (
+                                        <p className="text-[11px] font-medium text-[#047857] truncate">
+                                          {draftTotal > 0
+                                            ? `Prefilled: ₹${draftTotal.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                                            : "Add item pricing below to lock ₹ amount"}
+                                        </p>
+                                      )}
+                                    </div>
+                                  </div>
+                                </>
+                              )}
+                            </div>
+                          </section>
+                        );
+                      })()}
+
                       {/* Section 3: Line Items */}
                       <section>
                         <div className="flex items-center justify-between px-1 mb-2">
@@ -1689,19 +2076,35 @@ export default function InvoiceGeneratorDashboard() {
                                   transition={{ type: "spring", stiffness: 380, damping: 30 }}
                                   className="bg-white rounded-2xl border border-[#e5e5ea] divide-y divide-[#e5e5ea] overflow-hidden"
                                 >
-                                  <div className="px-4 py-2.5 bg-[#fafafa] flex items-center justify-between">
+                                  <div className="px-4 py-2.5 bg-[#fafafa] flex items-center justify-between gap-2">
                                     <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6e6e73] tabular-nums">
                                       Item {String(index + 1).padStart(2, "0")}
                                     </span>
-                                    <button
-                                      type="button"
-                                      onClick={() => removeLineItem(index)}
-                                      aria-label={`Remove item ${index + 1}`}
-                                      className="inline-flex items-center gap-1 text-[12px] font-medium text-red-600 hover:text-red-700 cursor-pointer"
-                                    >
-                                      <Trash2 className="size-3.5" />
-                                      Remove
-                                    </button>
+                                    <div className="flex items-center gap-3">
+                                      <div className="relative">
+                                        <select
+                                          aria-label="Billing Currency"
+                                          value={formData.currency}
+                                          onChange={(e) => setFormData({ ...formData, currency: e.target.value })}
+                                          className="h-6 pl-2 pr-5 rounded-md border border-[#e5e5ea] bg-white text-[12px] font-medium text-[#1d1d1f] outline-none appearance-none hover:border-[#d2d2d7] cursor-pointer"
+                                        >
+                                          <option value="INR">🇮🇳 INR (₹)</option>
+                                          <option value="USD">🇺🇸 USD ($)</option>
+                                          <option value="EUR">🇪🇺 EUR (€)</option>
+                                          <option value="AED">🇦🇪 AED</option>
+                                        </select>
+                                        <ChevronDown className="absolute right-1.5 top-1/2 -translate-y-1/2 size-3 text-[#86868b] pointer-events-none" />
+                                      </div>
+                                      <button
+                                        type="button"
+                                        onClick={() => removeLineItem(index)}
+                                        aria-label={`Remove item ${index + 1}`}
+                                        className="inline-flex items-center gap-1 text-[12px] font-medium text-red-600 hover:text-red-700 cursor-pointer"
+                                      >
+                                        <Trash2 className="size-3.5" />
+                                        Remove
+                                      </button>
+                                    </div>
                                   </div>
 
                                   <div className="p-4 space-y-3">

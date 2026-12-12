@@ -63,6 +63,14 @@ export type PaymentMethod = {
   isDefault?: boolean;
 };
 
+export type UpiPaymentAccount = {
+  id: string;
+  upiId: string;
+  payeeName: string;
+  note?: string;
+  isDefault?: boolean;
+};
+
 export function extractPaymentMethods(creatorSettings: any): PaymentMethod[] {
   const payout = creatorSettings?.payoutDetails || {};
   const list = Array.isArray(payout.paymentMethods) ? payout.paymentMethods : [];
@@ -96,31 +104,103 @@ export function extractPaymentMethods(creatorSettings: any): PaymentMethod[] {
   return [];
 }
 
+export function extractUpiAccounts(creatorSettings: any): UpiPaymentAccount[] {
+  const payout = creatorSettings?.payoutDetails || {};
+  const fallbackName = String(
+    creatorSettings?.creatorName || payout?.holderName || ""
+  ).trim();
+  const list = Array.isArray(payout.upiAccounts) ? payout.upiAccounts : [];
+  if (list.length > 0) {
+    return list
+      .filter((u: any) => String(u?.upiId || "").trim().length > 0)
+      .map((u: any, idx: number) => ({
+        id: String(u?.id || `upi_${idx}`),
+        upiId: String(u?.upiId || "").trim(),
+        payeeName: String(u?.payeeName || fallbackName).trim(),
+        note: String(u?.note || "").trim(),
+        isDefault: Boolean(u?.isDefault),
+      }));
+  }
+
+  // Legacy migration fallback: lift distinct UPI IDs from saved bank accounts / root payout
+  const seen = new Set<string>();
+  const legacy: UpiPaymentAccount[] = [];
+  const methods = extractPaymentMethods(creatorSettings);
+  for (const m of methods) {
+    const idStr = String(m?.upiId || "").trim();
+    if (idStr && !seen.has(idStr.toLowerCase())) {
+      seen.add(idStr.toLowerCase());
+      legacy.push({
+        id: `legacy_upi_${legacy.length}`,
+        upiId: idStr,
+        payeeName: String(m?.holderName || fallbackName).trim(),
+        note: "",
+        isDefault: legacy.length === 0,
+      });
+    }
+  }
+  const topUpi = String(payout?.upiId || creatorSettings?.upiId || "").trim();
+  if (topUpi && !seen.has(topUpi.toLowerCase())) {
+    legacy.push({
+      id: "legacy_upi_top",
+      upiId: topUpi,
+      payeeName: fallbackName,
+      note: "",
+      isDefault: legacy.length === 0,
+    });
+  }
+  return legacy;
+}
+
 export function getDefaultPaymentMethod(creatorSettings: any): PaymentMethod | null {
   const methods = extractPaymentMethods(creatorSettings);
   return methods.find((m) => m.isDefault) || methods[0] || null;
 }
 
+export function getDefaultUpiAccount(creatorSettings: any): UpiPaymentAccount | null {
+  const upis = extractUpiAccounts(creatorSettings);
+  return upis.find((u) => u.isDefault) || upis[0] || null;
+}
+
 export function buildPayoutPayload(
   methods: PaymentMethod[],
-  taxAndMeta: { pan?: string; gstin?: string; signatureUrl?: string }
+  taxAndMeta: {
+    pan?: string;
+    gstin?: string;
+    signatureUrl?: string;
+    upiAccounts?: UpiPaymentAccount[];
+  }
 ) {
   const normalized = methods.map((m, idx) => ({
     ...m,
     isDefault: methods.some((x) => x.isDefault) ? Boolean(m.isDefault) : idx === 0,
   }));
   const primary = normalized.find((m) => m.isDefault) || normalized[0];
+
+  const rawUpis = Array.isArray(taxAndMeta.upiAccounts) ? taxAndMeta.upiAccounts : [];
+  const normalizedUpis = rawUpis
+    .filter((u) => String(u?.upiId || "").trim().length > 0)
+    .map((u, idx, arr) => ({
+      ...u,
+      upiId: String(u.upiId).trim(),
+      payeeName: String(u.payeeName || "").trim(),
+      note: String(u.note || "").trim(),
+      isDefault: arr.some((x) => x.isDefault) ? Boolean(u.isDefault) : idx === 0,
+    }));
+  const primaryUpi = normalizedUpis.find((u) => u.isDefault) || normalizedUpis[0];
+
   return {
     bankName: primary?.bankName || "",
     holderName: primary?.holderName || "",
     accountNumber: primary?.accountNumber || "",
     ifscCode: primary?.ifscCode || "",
     accountType: primary?.accountType || "Savings",
-    upiId: primary?.upiId || "",
+    upiId: primaryUpi?.upiId || primary?.upiId || "",
     pan: (taxAndMeta.pan || "").trim().toUpperCase(),
     gstin: (taxAndMeta.gstin || "").trim().toUpperCase(),
     signatureUrl: taxAndMeta.signatureUrl || "",
     paymentMethods: normalized,
+    upiAccounts: normalizedUpis,
   };
 }
 
@@ -176,6 +256,7 @@ export function createLocalInvoiceRecord(
     createdAt,
     templateId: payload.templateId,
     lineItems: payload.lineItems,
+    upiPaymentUrl: payload.upiPaymentUrl || null,
     invoiceData: { ...payload, invoiceNumber },
     localOnly: true,
   };
