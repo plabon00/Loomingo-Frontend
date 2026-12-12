@@ -9,6 +9,7 @@ import {
   FOLLOWERS_GAINED_INSTRUCTION,
   MetricMiniGraph,
 } from "./MetricMiniGraph";
+import { AnimatedCounter } from "./AnimatedCounter";
 
 interface AutomationHeaderProps {
   stats: AutomationStatsDTO;
@@ -118,7 +119,7 @@ export function AutomationHeader({
                   {/* Middle Row: Actual Numeric Count + Inline Small Graph */}
                   <div className="flex items-end justify-between gap-2">
                     <span className="apple-display text-[24px] sm:text-[36px] font-semibold tracking-[-0.03em] text-[#1d1d1f] leading-none tabular-nums">
-                      {value.toLocaleString("en-IN")}
+                      <AnimatedCounter value={value} />
                     </span>
 
                     <MetricMiniGraph

@@ -32,6 +32,7 @@ import {
   FOLLOWERS_GAINED_INSTRUCTION,
   MetricMiniGraph,
 } from "./MetricMiniGraph";
+import { AnimatedCounter } from "./AnimatedCounter";
 
 interface AutomationGridProps {
   automations: AutomationCardDTO[];
@@ -147,7 +148,7 @@ function AutomationRow({
                   aria-hidden="true"
                 />
                 <strong className="font-semibold text-[#1d1d1f]">
-                  {getMetricValue(metric.key)}
+                  <AnimatedCounter value={getMetricValue(metric.key)} />
                 </strong>
                 <span className="text-[#86868b]">{metric.shortLabel}</span>
               </span>
@@ -166,7 +167,7 @@ function AutomationRow({
                 className="text-right min-w-[46px]"
               >
                 <span className="block text-[15px] font-semibold text-[#1d1d1f] tabular-nums leading-tight">
-                  {val.toLocaleString("en-IN")}
+                  <AnimatedCounter value={val} />
                 </span>
                 <span className="inline-flex items-center justify-end gap-1 text-[10px] font-medium text-[#86868b]">
                   <span
@@ -431,7 +432,7 @@ function AutomationRow({
 
                           <div className="flex items-end justify-between gap-2">
                             <span className="apple-display text-[22px] sm:text-[28px] font-semibold tracking-tight text-[#1d1d1f] leading-none tabular-nums">
-                              {val.toLocaleString("en-IN")}
+                              <AnimatedCounter value={val} />
                             </span>
                             <MetricMiniGraph
                               value={val}
@@ -483,19 +484,20 @@ function AutomationRow({
                       <div className="px-4 py-3 flex items-center justify-between text-[13px]">
                         <span className="text-[#4b4b50]">Previous comment replies sent</span>
                         <span className="font-semibold text-[#1d1d1f] tabular-nums">
-                          {automation.previousCommentsReplied ?? 0}
+                          <AnimatedCounter value={automation.previousCommentsReplied ?? 0} />
                         </span>
                       </div>
                       <div className="px-4 py-3 flex items-center justify-between text-[13px]">
                         <span className="text-[#4b4b50]">Previous commenters DMed</span>
                         <span className="font-semibold text-[#1d1d1f] tabular-nums">
-                          {automation.previousCommentsDmed ?? 0}
+                          <AnimatedCounter value={automation.previousCommentsDmed ?? 0} />
                         </span>
                       </div>
                       <div className="px-4 py-3 flex items-center justify-between text-[13px]">
                         <span className="text-[#4b4b50]">Scanned / Matched (7d)</span>
                         <span className="font-semibold text-[#1d1d1f] tabular-nums">
-                          {automation.backfillScanned ?? 0} / {automation.backfillMatched ?? 0}
+                          <AnimatedCounter value={automation.backfillScanned ?? 0} /> /{" "}
+                          <AnimatedCounter value={automation.backfillMatched ?? 0} />
                         </span>
                       </div>
                     </div>
@@ -621,7 +623,7 @@ export function AutomationGrid({
             </button>
 
             <span className="hidden md:inline-flex text-[12px] font-medium text-[#6e6e73] bg-[#f5f5f7] border border-[#e5e5ea] px-2.5 py-1.5 rounded-full tabular-nums shrink-0">
-              {automations.length} total
+              <AnimatedCounter value={automations.length} /> total
             </span>
           </div>
         </div>
