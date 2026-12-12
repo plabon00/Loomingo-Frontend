@@ -24,6 +24,7 @@ import {
   UserPlus,
   RefreshCw,
   Pencil,
+  ShoppingBag,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -34,6 +35,16 @@ import {
 } from "@/components/ui/dialog";
 import { FormData, COMMENT_REPLY_TEMPLATES, pickNextCommentTemplate } from "../types";
 import { FormSafetyPromise } from "@/components/ui/privacy-promise";
+import {
+  ShopCollectionPickerModal,
+  ShopPickerSelection,
+} from "./ShopCollectionPickerModal";
+
+type ShopPickerTarget =
+  | { mode: "final_append" }
+  | { mode: "final_button"; index: number }
+  | { mode: "carousel_button"; elemIndex: number; buttonIndex: number }
+  | null;
 
 // Apple Settings inputs & controls
 const appleInputCls =
@@ -130,12 +141,88 @@ export function CreationModal({
 }: CreationModalProps) {
   const repliesContainerRef = useRef<HTMLDivElement>(null);
   const [mediaFilter, setMediaFilter] = useState<"all" | "POST" | "REEL">("all");
+  const [shopPickerTarget, setShopPickerTarget] = useState<ShopPickerTarget>(null);
 
   useEffect(() => {
     if (isOpen && modalStep === 0) {
       setMediaFilter("all");
     }
+    if (!isOpen) {
+      setShopPickerTarget(null);
+    }
   }, [isOpen, modalStep]);
+
+  const handleShopSelection = (selection: ShopPickerSelection) => {
+    if (!shopPickerTarget) return;
+
+    if (shopPickerTarget.mode === "final_append") {
+      setFormData((prev) => {
+        if (prev.finalGoalMessage.buttons.length >= 3) return prev;
+        return {
+          ...prev,
+          finalGoalMessage: {
+            ...prev.finalGoalMessage,
+            buttons: [
+              ...prev.finalGoalMessage.buttons,
+              { text: selection.label, url: selection.url },
+            ],
+          },
+        };
+      });
+      return;
+    }
+
+    if (shopPickerTarget.mode === "final_button") {
+      const idx = shopPickerTarget.index;
+      setFormData((prev) => {
+        const updated = [...prev.finalGoalMessage.buttons];
+        const current = updated[idx];
+        if (!current) return prev;
+        const currentLabel = (current.text || "").trim();
+        const shouldAutoTitle =
+          !currentLabel ||
+          currentLabel === "Download Guide" ||
+          currentLabel === "Open Link" ||
+          currentLabel === "New Link";
+        updated[idx] = {
+          ...current,
+          url: selection.url,
+          text: shouldAutoTitle ? selection.label : current.text,
+        };
+        return {
+          ...prev,
+          finalGoalMessage: { ...prev.finalGoalMessage, buttons: updated },
+        };
+      });
+      return;
+    }
+
+    if (shopPickerTarget.mode === "carousel_button") {
+      const { elemIndex, buttonIndex } = shopPickerTarget;
+      setFormData((prev) => ({
+        ...prev,
+        elements: prev.elements.map((el, ei) => {
+          if (ei !== elemIndex) return el;
+          return {
+            ...el,
+            buttons: el.buttons.map((b, bi) => {
+              if (bi !== buttonIndex) return b;
+              const currentLabel = (b.title || "").trim();
+              const shouldAutoTitle =
+                !currentLabel ||
+                currentLabel === "Visit Link" ||
+                currentLabel === "Button";
+              return {
+                ...b,
+                url: selection.url,
+                title: shouldAutoTitle ? selection.label : b.title,
+              };
+            }),
+          };
+        }),
+      }));
+    }
+  };
 
   useGSAP(() => {
     if (formData.replyPublicly && repliesContainerRef.current) {
@@ -250,6 +337,7 @@ export function CreationModal({
     selectedMediaKind === "Universal";
 
   return (
+    <>
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <DialogContent
         aria-describedby={undefined}
@@ -1303,59 +1391,100 @@ export function CreationModal({
                     </div>
 
                     <div className="p-4 space-y-3">
-                      {formData.finalGoalMessage.buttons.map((btn, idx) => (
-                        <div
-                          key={idx}
-                          className="p-3.5 rounded-xl border border-[#e5e5ea] bg-[#f5f5f7] space-y-2.5"
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6e6e73]">
-                              Link Button {idx + 1}
-                            </span>
-                            {formData.finalGoalMessage.buttons.length > 1 && (
-                              <button
-                                type="button"
-                                onClick={() => removeFinalButton(idx)}
-                                aria-label={`Remove link ${idx + 1}`}
-                                className="text-[12px] font-medium text-red-600 hover:underline inline-flex items-center gap-1 cursor-pointer"
-                              >
-                                <Trash2 className="size-3.5" />
-                                Remove
-                              </button>
-                            )}
-                          </div>
-
-                          <div className="relative flex items-center">
-                            <Input
-                              className={appleButtonInputCls}
-                              placeholder="Button Label (e.g. Download Guide)"
-                              value={btn.text}
-                              onChange={(e) =>
-                                updateFinalButton(idx, "text", e.target.value)
-                              }
-                            />
-                            <Pencil className="size-3.5 text-[#0066cc]/80 absolute right-3 pointer-events-none" />
-                          </div>
-                          <Input
-                            className={appleInputCls}
-                            placeholder="Destination URL (https://...)"
-                            value={btn.url}
-                            onChange={(e) =>
-                              updateFinalButton(idx, "url", e.target.value)
-                            }
-                          />
+                      {formData.finalGoalMessage.buttons.length === 0 ? (
+                        <div className="rounded-xl border border-dashed border-[#d2d2d7] bg-[#fafafc] px-4 py-3 text-center space-y-1">
+                          <p className="text-[13px] font-medium text-[#1d1d1f]">
+                            No link buttons added
+                          </p>
+                          <p className="text-[11px] text-[#6e6e73]">
+                            Your final message will be sent as plain text, or add a link below from your Shop / Collection or any custom URL.
+                          </p>
                         </div>
-                      ))}
+                      ) : (
+                        formData.finalGoalMessage.buttons.map((btn, idx) => (
+                          <div
+                            key={idx}
+                            className="p-3.5 rounded-xl border border-[#e5e5ea] bg-[#f5f5f7] space-y-2.5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6e6e73]">
+                                Link Button {idx + 1}
+                              </span>
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setShopPickerTarget({
+                                      mode: "final_button",
+                                      index: idx,
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-full bg-white border border-[#d2d2d7] hover:bg-[#1d1d1f] hover:text-white hover:border-[#1d1d1f] text-[#1d1d1f] px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer"
+                                >
+                                  <ShoppingBag className="size-3" />
+                                  <span>Pick from Store</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => removeFinalButton(idx)}
+                                  aria-label={`Remove link ${idx + 1}`}
+                                  className="text-[12px] font-medium text-red-600 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Trash2 className="size-3.5" />
+                                  Remove
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="relative flex items-center">
+                              <Input
+                                className={appleButtonInputCls}
+                                placeholder="Button Label (e.g. Download Guide)"
+                                value={btn.text}
+                                onChange={(e) =>
+                                  updateFinalButton(idx, "text", e.target.value)
+                                }
+                              />
+                              <Pencil className="size-3.5 text-[#0066cc]/80 absolute right-3 pointer-events-none" />
+                            </div>
+                            <div className="space-y-1">
+                              <Input
+                                className={appleInputCls}
+                                placeholder="Other URL (https://...) or leave empty"
+                                value={btn.url}
+                                onChange={(e) =>
+                                  updateFinalButton(idx, "url", e.target.value)
+                                }
+                              />
+                              <p className="text-[11px] text-[#6e6e73] px-0.5">
+                                Choose from Store above, enter another URL, or leave blank to skip this button when sending.
+                              </p>
+                            </div>
+                          </div>
+                        ))
+                      )}
 
                       {formData.finalGoalMessage.buttons.length < 3 && (
-                        <button
-                          type="button"
-                          onClick={addFinalButton}
-                          className="w-full h-10 rounded-xl bg-[#f5f5f7] hover:bg-[#e5e5ea] text-[13px] font-medium text-[#0066cc] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                        >
-                          <Plus className="size-4" />
-                          <span>Add Another Link Button</span>
-                        </button>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setShopPickerTarget({ mode: "final_append" })
+                            }
+                            className="w-full h-10 rounded-xl bg-[#1d1d1f] hover:bg-[#333336] text-[13px] font-medium text-white inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                          >
+                            <ShoppingBag className="size-3.5" />
+                            <span>Pick from Store</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={addFinalButton}
+                            className="w-full h-10 rounded-xl bg-[#f5f5f7] hover:bg-[#e5e5ea] border border-[#e5e5ea] text-[13px] font-medium text-[#1d1d1f] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                          >
+                            <Plus className="size-4" />
+                            <span>Add Other Link</span>
+                          </button>
+                        </div>
                       )}
                     </div>
                   </div>
@@ -1550,54 +1679,69 @@ export function CreationModal({
                                   <Pencil className="size-3.5 text-[#0066cc]/80 absolute right-3 pointer-events-none" />
                                 </div>
 
-                                {elem.buttons.length > 1 && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setFormData((prev) => ({
-                                        ...prev,
-                                        elements: prev.elements.map((el, i) =>
-                                          i === eIdx
-                                            ? {
-                                                ...el,
-                                                buttons: el.buttons.filter(
-                                                  (_, bi) => bi !== bIdx
-                                                ),
-                                              }
-                                            : el
-                                        ),
-                                      }));
-                                    }}
-                                    className="size-9 rounded-xl bg-white border border-[#e5e5ea] text-[#6e6e73] hover:text-red-600 flex items-center justify-center shrink-0 cursor-pointer"
-                                  >
-                                    <Trash2 className="size-3.5" />
-                                  </button>
-                                )}
-                              </div>
-
-                              {btn.type === "web_url" && (
-                                <Input
-                                  className={appleInputCls}
-                                  placeholder="https://..."
-                                  value={btn.url}
-                                  onChange={(e) => {
+                                <button
+                                  type="button"
+                                  onClick={() => {
                                     setFormData((prev) => ({
                                       ...prev,
                                       elements: prev.elements.map((el, i) =>
                                         i === eIdx
                                           ? {
                                               ...el,
-                                              buttons: el.buttons.map((b, bi) =>
-                                                bi === bIdx
-                                                  ? { ...b, url: e.target.value }
-                                                  : b
+                                              buttons: el.buttons.filter(
+                                                (_, bi) => bi !== bIdx
                                               ),
                                             }
                                           : el
                                       ),
                                     }));
                                   }}
-                                />
+                                  aria-label={`Remove card button ${bIdx + 1}`}
+                                  className="size-9 rounded-xl bg-white border border-[#e5e5ea] text-[#6e6e73] hover:text-red-600 flex items-center justify-center shrink-0 cursor-pointer"
+                                >
+                                  <Trash2 className="size-3.5" />
+                                </button>
+                              </div>
+
+                              {btn.type === "web_url" && (
+                                <div className="space-y-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setShopPickerTarget({
+                                        mode: "carousel_button",
+                                        elemIndex: eIdx,
+                                        buttonIndex: bIdx,
+                                      })
+                                    }
+                                    className="inline-flex items-center gap-1 rounded-full bg-white border border-[#d2d2d7] hover:bg-[#1d1d1f] hover:text-white hover:border-[#1d1d1f] text-[#1d1d1f] px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer"
+                                  >
+                                    <ShoppingBag className="size-3" />
+                                    <span>Pick from Store</span>
+                                  </button>
+                                  <Input
+                                    className={appleInputCls}
+                                    placeholder="Other URL (https://...) or leave empty"
+                                    value={btn.url}
+                                    onChange={(e) => {
+                                      setFormData((prev) => ({
+                                        ...prev,
+                                        elements: prev.elements.map((el, i) =>
+                                          i === eIdx
+                                            ? {
+                                                ...el,
+                                                buttons: el.buttons.map((b, bi) =>
+                                                  bi === bIdx
+                                                    ? { ...b, url: e.target.value }
+                                                    : b
+                                                ),
+                                              }
+                                            : el
+                                        ),
+                                      }));
+                                    }}
+                                  />
+                                </div>
                               )}
                             </div>
                           ))}
@@ -1752,5 +1896,12 @@ export function CreationModal({
         )}
       </DialogContent>
     </Dialog>
+
+    <ShopCollectionPickerModal
+      isOpen={shopPickerTarget !== null}
+      onClose={() => setShopPickerTarget(null)}
+      onSelect={handleShopSelection}
+    />
+    </>
   );
 }

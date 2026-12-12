@@ -9,14 +9,15 @@ import {
   Trash2,
   Pause,
   Play,
-  MessageCircle,
-  UserPlus,
-  MessagesSquare,
-  Reply,
-  MousePointerClick,
-  Send,
   Info,
+  X,
+  Plus,
+  BarChart3,
+  Clock,
+  ChevronRight,
+  Sparkles,
 } from "lucide-react";
+import { motion, AnimatePresence } from "motion/react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -24,16 +25,13 @@ import {
   DropdownMenuTrigger,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
-} from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { AutomationCardDTO } from "../types";
+import {
+  ESSENTIAL_AUTODM_METRICS,
+  FOLLOWERS_GAINED_INSTRUCTION,
+  MetricMiniGraph,
+} from "./MetricMiniGraph";
 
 interface AutomationGridProps {
   automations: AutomationCardDTO[];
@@ -48,77 +46,44 @@ interface AutomationGridProps {
   onToggleStatus: (id: string, currentStatus: boolean) => void;
 }
 
-// All media-level stats: label + explanation used by the legend and details modals.
-// First 3 are the essential ones shown on each row.
-const STAT_DEFS = [
-  {
-    key: "finalGoalDmsSent",
-    label: "Final goal DMs",
-    description: "Final goal DMs successfully delivered to commenters.",
-    icon: Send,
-  },
-  {
-    key: "commentsTriggered",
-    label: "Comments triggered",
-    description: "Comments that matched a trigger keyword and started this automation.",
-    icon: MessageCircle,
-  },
-  {
-    key: "followersGained",
-    label: "Followers gained",
-    description: "New followers earned through this automation's follow request.",
-    icon: UserPlus,
-  },
-  {
-    key: "dmsSent",
-    label: "Total DMs sent",
-    description: "Every DM this automation sent, including opening and follow-up messages.",
-    icon: Send,
-  },
-  {
-    key: "totalComments",
-    label: "Total comments",
-    description: "All comments received on this post.",
-    icon: MessagesSquare,
-  },
-  {
-    key: "commentRepliesSent",
-    label: "Comments replied",
-    description: "Public replies the bot posted under comments.",
-    icon: Reply,
-  },
-  {
-    key: "linkClicks",
-    label: "Link clicks",
-    description: "Clicks on links sent inside the DMs.",
-    icon: MousePointerClick,
-  },
-] as const;
+type EssentialMetricKey = (typeof ESSENTIAL_AUTODM_METRICS)[number]["key"];
 
-type StatKey = (typeof STAT_DEFS)[number]["key"];
+const CARD_SUMMARY_METRICS = ESSENTIAL_AUTODM_METRICS.slice(0, 3);
 
 function AutomationRow({
   automation,
   onEdit,
   onDelete,
   onToggle,
-  onShowLegend,
 }: {
   automation: AutomationCardDTO;
   onEdit: () => void;
   onDelete: () => void;
   onToggle: () => void;
-  onShowLegend: () => void;
 }) {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
   const { thumbnailUrl, caption, isActive } = automation;
   const keywords = automation.triggerKeyword || [];
-  const statValue = (key: StatKey) => automation[key] || 0;
+  const isUniversal = String(automation.id || "").startsWith("UNIVERSAL_");
+
+  const getMetricValue = (key: EssentialMetricKey) => Number(automation[key] || 0);
+  const rowMaxReference = Math.max(
+    1,
+    automation.commentsTriggered || 0,
+    automation.finalGoalDmsSent || 0,
+    automation.followersGained || 0,
+    automation.linkClicks || 0
+  );
+
+  const triggerText =
+    keywords.length > 0
+      ? keywords.slice(0, 3).join(", ") +
+        (keywords.length > 3 ? ` +${keywords.length - 3}` : "")
+      : "Any comment";
 
   return (
     <>
-      {/* Alt-surface band row — mirrors the dashboard's alternating #f5f5f7 sections */}
       <div
         role="button"
         tabIndex={0}
@@ -129,10 +94,10 @@ function AutomationRow({
             setShowDetails(true);
           }
         }}
-        className="group flex flex-wrap items-center gap-x-4 gap-y-3 md:gap-x-6 rounded-[18px] bg-[var(--apple-surface-alt)] p-4 md:p-5 transition-all duration-[240ms] hover:bg-[#efeff1] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--apple-blue)]"
+        className="group px-3.5 sm:px-5 py-3 sm:py-3.5 flex items-center gap-3 sm:gap-4 bg-white hover:bg-[#fafafc] active:bg-[#f5f5f7] transition-colors cursor-pointer outline-none focus-visible:bg-[#f5f5f7]"
       >
-        {/* Thumbnail */}
-        <div className="relative size-16 md:size-20 shrink-0 rounded-[12px] bg-white overflow-hidden">
+        {/* Compact Thumbnail + Status Dot */}
+        <div className="relative size-11 sm:size-12 shrink-0 rounded-xl bg-[#f5f5f7] border border-[#e5e5ea] overflow-hidden">
           {thumbnailUrl ? (
             <img
               src={thumbnailUrl}
@@ -140,314 +105,430 @@ function AutomationRow({
               className="w-full h-full object-cover"
             />
           ) : (
-            <div className="w-full h-full flex items-center justify-center text-[var(--apple-gray-2)] text-[9px] uppercase font-semibold">
-              No image
+            <div className="w-full h-full flex items-center justify-center bg-[#1d1d1f] text-white">
+              <Sparkles className="size-4 text-white/90" />
             </div>
           )}
-          {/* status dot pinned on thumbnail corner */}
           <span
-            className={`absolute top-1.5 left-1.5 size-2.5 rounded-full ring-2 ring-white ${
-              isActive ? "bg-[var(--apple-blue)]" : "bg-[var(--apple-gray-2)]"
+            className={`absolute bottom-0.5 right-0.5 size-2.5 rounded-full ring-2 ring-white ${
+              isActive ? "bg-[#047857]" : "bg-[#8e8e93]"
             }`}
             aria-hidden="true"
           />
         </div>
 
-        {/* Caption + keyword pills */}
+        {/* Necessary Title + Triggers + Mobile Inline Counts */}
         <div className="flex-1 min-w-0">
-          <p className="text-[15px] md:text-[17px] font-semibold text-[var(--apple-ink)] truncate">
-            {caption || "No caption provided"}
-          </p>
-          <p className="text-[12px] font-medium mt-0.5 mb-2 flex flex-wrap items-center gap-2">
-            <span className={isActive ? "text-[var(--apple-blue)]" : "text-[var(--apple-gray-2)]"}>
-              {isActive ? "Active" : "Paused"}
+          <div className="flex items-center gap-1.5 min-w-0">
+            <p className="text-[14px] sm:text-[15px] font-semibold text-[#1d1d1f] truncate">
+              {caption || (isUniversal ? "All Posts (Universal)" : "Post Automation")}
+            </p>
+            <span
+              className={`shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${
+                isActive
+                  ? "bg-[#ecfdf5] text-[#047857]"
+                  : "bg-[#f5f5f7] text-[#6e6e73]"
+              }`}
+            >
+              {isActive ? "On" : "Paused"}
             </span>
-            {automation.backfillStatus && (
-              <span className="text-[11px] font-medium text-[var(--apple-gray)] bg-white px-2 py-0.5 rounded-full tabular-nums">
-                {automation.backfillStatus === "COMPLETED"
-                  ? `Backfill · ${automation.previousCommentsReplied ?? 0} replied · ${automation.previousCommentsDmed ?? 0} DMs`
-                  : automation.backfillStatus === "PAUSED"
-                    ? `Backfill paused · ${automation.previousCommentsDmed ?? 0}/${automation.backfillEnqueued ?? 0} sent`
-                    : `Backfilling · ${automation.previousCommentsDmed ?? 0}/${automation.backfillEnqueued ?? 0} sent`}
-              </span>
-            )}
+          </div>
+
+          <p className="text-[11px] sm:text-[12px] text-[#6e6e73] truncate mt-0.5">
+            {triggerText}
           </p>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {keywords.length > 0 ? (
-              keywords.map((kw, idx) => (
+
+          {/* Ultra-compact mobile inline counters */}
+          <div className="flex sm:hidden items-center gap-3 mt-1 text-[11px] text-[#4b4b50] tabular-nums">
+            {CARD_SUMMARY_METRICS.map((metric) => (
+              <span key={metric.key} className="inline-flex items-center gap-1">
                 <span
-                  key={idx}
-                  className="inline-flex rounded-full bg-white px-2.5 py-0.5 text-[11px] font-medium text-[var(--apple-ink)]"
-                >
-                  {kw}
-                </span>
-              ))
-            ) : (
-              <span className="text-[12px] text-[var(--apple-gray-2)]">No trigger keywords</span>
-            )}
+                  className={`size-1.5 rounded-full ${metric.squircleBg}`}
+                  aria-hidden="true"
+                />
+                <strong className="font-semibold text-[#1d1d1f]">
+                  {getMetricValue(metric.key)}
+                </strong>
+                <span className="text-[#86868b]">{metric.shortLabel}</span>
+              </span>
+            ))}
           </div>
         </div>
 
-        {/* Essential stats — icon + value, always visible. Full width second line on mobile. */}
-        <div className="order-last sm:order-none w-full sm:w-auto flex items-center justify-around sm:justify-end gap-4 md:gap-6 shrink-0 border-t border-[var(--apple-hairline)] pt-3 sm:border-0 sm:pt-0">
-          {STAT_DEFS.slice(0, 3).map((stat) => (
-            <div
-              key={stat.key}
-              title={stat.label}
-              aria-label={`${stat.label}: ${statValue(stat.key)}`}
-              className="flex items-center gap-2"
-            >
-              <stat.icon className="size-4 text-[var(--apple-gray-2)]" aria-hidden="true" />
-              <span className="text-[17px] md:text-[19px] font-semibold tracking-tight text-[var(--apple-ink)] tabular-nums">
-                {statValue(stat.key)}
-              </span>
-            </div>
-          ))}
-          <button
-            aria-label="What do these icons mean?"
-            onClick={(e) => {
-              e.stopPropagation();
-              onShowLegend();
-            }}
-            className="p-1 text-[var(--apple-gray-2)] hover:text-[var(--apple-blue)] transition-colors duration-200 outline-none"
-          >
-            <Info className="size-4" />
-          </button>
+        {/* Desktop Compact Inline Counters (no boxy chrome) */}
+        <div className="hidden sm:flex items-center gap-5 shrink-0 pr-1">
+          {CARD_SUMMARY_METRICS.map((metric) => {
+            const val = getMetricValue(metric.key);
+            return (
+              <div
+                key={metric.key}
+                title={metric.label}
+                className="text-right min-w-[46px]"
+              >
+                <span className="block text-[15px] font-semibold text-[#1d1d1f] tabular-nums leading-tight">
+                  {val.toLocaleString("en-IN")}
+                </span>
+                <span className="inline-flex items-center justify-end gap-1 text-[10px] font-medium text-[#86868b]">
+                  <span
+                    className={`size-1.5 rounded-full ${metric.squircleBg}`}
+                    aria-hidden="true"
+                  />
+                  {metric.shortLabel}
+                </span>
+              </div>
+            );
+          })}
         </div>
 
-        {/* Actions */}
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button
-              aria-label="Automation options"
+        {/* Right Controls: 3-Dot Menu + iOS Disclosure Chevron */}
+        <div className="flex items-center gap-1 shrink-0">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                aria-label="Automation options"
+                onClick={(e) => e.stopPropagation()}
+                className="size-8 rounded-full hover:bg-[#f5f5f7] text-[#6e6e73] hover:text-[#1d1d1f] flex items-center justify-center transition-colors cursor-pointer outline-none"
+              >
+                <MoreHorizontal className="size-4" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="end"
+              sideOffset={6}
               onClick={(e) => e.stopPropagation()}
-              className="p-2 text-[var(--apple-gray-2)] hover:text-[var(--apple-ink)] transition-colors duration-200 outline-none shrink-0"
+              className="w-52 rounded-2xl p-1.5 shadow-[0_18px_40px_-10px_rgba(0,0,0,0.2)] border border-[#e5e5ea] !bg-white !text-[#1d1d1f] font-apple"
             >
-              <MoreHorizontal className="size-5" />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            align="end"
-            onClick={(e) => e.stopPropagation()}
-            className="w-48 rounded-xl p-1.5 shadow-xl border-[var(--apple-hairline)] bg-white"
-          >
-            <DropdownMenuItem
-              onClick={onEdit}
-              className="focus:bg-[var(--apple-surface-alt)] font-medium py-2.5 cursor-pointer rounded-lg text-[var(--apple-ink)]"
-            >
-              <Pencil className="size-4 mr-2.5 text-[var(--apple-blue)]" />
-              Edit Automation
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={onToggle}
-              className="focus:bg-[var(--apple-surface-alt)] font-medium py-2.5 cursor-pointer rounded-lg text-[var(--apple-ink)]"
-            >
-              {isActive ? (
-                <>
-                  <Pause className="size-4 mr-2.5 text-amber-500" />
-                  Pause Automation
-                </>
-              ) : (
-                <>
-                  <Play className="size-4 mr-2.5 text-emerald-500" />
-                  Resume Automation
-                </>
-              )}
-            </DropdownMenuItem>
-            <DropdownMenuSeparator className="my-1.5 bg-[var(--apple-hairline)]" />
-            <DropdownMenuItem
-              onClick={() => setShowDeleteConfirm(true)}
-              className="text-red-600 focus:bg-red-50 font-medium py-2.5 cursor-pointer rounded-lg"
-            >
-              <Trash2 className="size-4 mr-2.5" />
-              Delete completely
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+              <DropdownMenuItem
+                onClick={() => setShowDetails(true)}
+                className="group/item rounded-xl px-2.5 py-2 font-medium text-[13px] !text-[#1d1d1f] hover:!bg-[#f5f5f7] focus:!bg-[#f5f5f7] hover:!text-[#1d1d1f] focus:!text-[#1d1d1f] cursor-pointer gap-2.5"
+              >
+                <span className="size-6 rounded-[7px] bg-[#1d1d1f] flex items-center justify-center shrink-0">
+                  <BarChart3 className="size-3.5 !text-white" />
+                </span>
+                <span className="!text-[#1d1d1f]">View Analytics</span>
+              </DropdownMenuItem>
+
+              <DropdownMenuItem
+                onClick={onEdit}
+                className="group/item rounded-xl px-2.5 py-2 font-medium text-[13px] !text-[#1d1d1f] hover:!bg-[#f5f5f7] focus:!bg-[#f5f5f7] hover:!text-[#1d1d1f] focus:!text-[#1d1d1f] cursor-pointer gap-2.5"
+              >
+                <span className="size-6 rounded-[7px] bg-[#5856d6] flex items-center justify-center shrink-0">
+                  <Pencil className="size-3.5 !text-white" />
+                </span>
+                <span className="!text-[#1d1d1f]">Edit Automation</span>
+              </DropdownMenuItem>
+
+              <DropdownMenuItem
+                onClick={onToggle}
+                className="group/item rounded-xl px-2.5 py-2 font-medium text-[13px] !text-[#1d1d1f] hover:!bg-[#f5f5f7] focus:!bg-[#f5f5f7] hover:!text-[#1d1d1f] focus:!text-[#1d1d1f] cursor-pointer gap-2.5"
+              >
+                {isActive ? (
+                  <>
+                    <span className="size-6 rounded-[7px] bg-[#ff9f0a] flex items-center justify-center shrink-0">
+                      <Pause className="size-3.5 !text-white" />
+                    </span>
+                    <span className="!text-[#1d1d1f]">Pause Automation</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="size-6 rounded-[7px] bg-[#047857] flex items-center justify-center shrink-0">
+                      <Play className="size-3.5 !text-white" />
+                    </span>
+                    <span className="!text-[#1d1d1f]">Resume Automation</span>
+                  </>
+                )}
+              </DropdownMenuItem>
+
+              <DropdownMenuSeparator className="my-1.5 bg-[#e5e5ea]" />
+
+              <DropdownMenuItem
+                variant="destructive"
+                onClick={() => setShowDeleteConfirm(true)}
+                className="rounded-xl px-2.5 py-2 font-medium text-[13px] !text-[#dc2626] hover:!bg-red-50 focus:!bg-red-50 hover:!text-[#b91c1c] focus:!text-[#b91c1c] cursor-pointer gap-2.5"
+              >
+                <span className="size-6 rounded-[7px] bg-[#dc2626] flex items-center justify-center shrink-0">
+                  <Trash2 className="size-3.5 !text-white" />
+                </span>
+                <span className="!text-[#dc2626]">Delete Automation</span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+
+          <ChevronRight className="size-4 text-[#c7c7cc] group-hover:text-[#6e6e73] group-hover:translate-x-0.5 transition-all hidden sm:block" />
+        </div>
       </div>
 
-      {/* DELETE CONFIRMATION DIALOG */}
-      <Dialog open={showDeleteConfirm} onOpenChange={setShowDeleteConfirm}>
-        <DialogContent
-          showCloseButton={false}
-          aria-describedby={undefined}
-          className="font-apple w-[92%] max-w-[400px] gap-0 p-0 overflow-hidden rounded-[20px] border border-[var(--apple-hairline)] bg-white shadow-2xl"
-        >
-          <div className="flex flex-col items-center px-7 pt-8 pb-6 text-center">
-            <div className="mb-5 flex size-14 items-center justify-center rounded-full bg-red-50 ring-1 ring-red-100">
-              <Trash2 className="size-6 text-red-600" aria-hidden="true" />
-            </div>
-            <DialogHeader className="items-center gap-2">
-              <DialogTitle className="text-[19px] md:text-[21px] font-semibold tracking-tight text-[var(--apple-ink)] text-center">
-                Delete this automation?
-              </DialogTitle>
-              <DialogDescription className="max-w-[300px] text-[14px] leading-relaxed text-[var(--apple-gray)] text-center">
-                This can&apos;t be undone. All bot replies tied to this post will
-                stop immediately.
-              </DialogDescription>
-            </DialogHeader>
-          </div>
-          <div className="grid grid-cols-2 gap-2.5 px-6 pb-6">
-            <Button
-              variant="outline"
-              onClick={() => setShowDeleteConfirm(false)}
-              className="h-11 rounded-full font-medium border-[var(--apple-hairline)] bg-white text-[var(--apple-ink)] shadow-none hover:bg-[var(--apple-surface-alt)]"
+      {/* ————— AUTHENTIC APPLE iOS ALERT MODAL (Delete Confirmation) ————— */}
+      <AnimatePresence>
+        {showDeleteConfirm && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            onClick={() => setShowDeleteConfirm(false)}
+            className="fixed inset-0 z-[80] bg-black/45 backdrop-blur-sm flex items-center justify-center p-4"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.9, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.94, y: 6 }}
+              transition={{ type: "spring", stiffness: 440, damping: 30 }}
+              onClick={(e) => e.stopPropagation()}
+              className="font-apple w-full max-w-[320px] sm:max-w-[340px] rounded-[26px] bg-white border border-[#e5e5ea] shadow-[0_24px_64px_-14px_rgba(0,0,0,0.3)] overflow-hidden text-center"
             >
-              Cancel
-            </Button>
-            <Button
-              onClick={() => {
-                setShowDeleteConfirm(false);
-                onDelete();
-              }}
-              className="h-11 rounded-full font-medium bg-red-600 text-white shadow-none transition-colors duration-[240ms] hover:bg-red-700"
-            >
-              Delete
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* DETAILS DIALOG — full media-level breakdown, mirrors header stats treatment */}
-      <Dialog open={showDetails} onOpenChange={setShowDetails}>
-        <DialogContent
-          aria-describedby={undefined}
-          className="font-apple w-[94%] max-w-[560px] max-h-[85dvh] overflow-y-auto gap-0 p-0 rounded-[20px] border border-[var(--apple-hairline)] bg-white shadow-2xl"
-        >
-          {/* Media header on alt surface */}
-          <div className="flex items-center gap-4 bg-[var(--apple-surface-alt)] p-5 md:p-6">
-            <div className="relative size-16 md:size-20 shrink-0 rounded-[12px] bg-white overflow-hidden">
-              {thumbnailUrl ? (
-                <img src={thumbnailUrl} alt="Automation media" className="w-full h-full object-cover" />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center text-[var(--apple-gray-2)] text-[9px] uppercase font-semibold">
-                  No image
+              <div className="px-6 pt-6 pb-5 flex flex-col items-center">
+                <div className="size-12 rounded-[14px] bg-[#ff3b30] text-white flex items-center justify-center mb-3.5 shadow-[0_8px_18px_-6px_rgba(255,59,48,0.5)]">
+                  <Trash2 className="size-5" aria-hidden="true" />
                 </div>
-              )}
-              <span
-                className={`absolute top-1.5 left-1.5 size-2.5 rounded-full ring-2 ring-white ${
-                  isActive ? "bg-[var(--apple-blue)]" : "bg-[var(--apple-gray-2)]"
-                }`}
-                aria-hidden="true"
-              />
-            </div>
-            <DialogHeader className="min-w-0 flex-1 gap-1 text-left">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--apple-gray-2)]">
-                {isActive ? "Active automation" : "Paused automation"}
-              </p>
-              <DialogTitle className="text-[16px] md:text-[19px] font-semibold tracking-tight text-[var(--apple-ink)] leading-snug line-clamp-2 text-left">
-                {caption || "No caption provided"}
-              </DialogTitle>
-              {keywords.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 mt-1.5">
-                  {keywords.map((kw, idx) => (
-                    <span
-                      key={idx}
-                      className="inline-flex rounded-full bg-white px-2.5 py-0.5 text-[11px] font-medium text-[var(--apple-ink)]"
-                    >
-                      {kw}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </DialogHeader>
-          </div>
 
-          {/* Stats — same divider-column treatment as the page-level stats section */}
-          <div className="p-5 md:p-6">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--apple-gray-2)] mb-4">
-              Performance
-            </p>
-            <div className="grid grid-cols-2 gap-y-6">
-              {STAT_DEFS.map((stat, i) => (
-                <div
-                  key={stat.key}
-                  className={`flex flex-col gap-1 py-1 ${
-                    i % 2 === 0
-                      ? "pr-4"
-                      : "pl-4 border-l border-[var(--apple-hairline)]"
-                  }`}
-                >
-                  <span className="flex items-center gap-1.5 text-[var(--apple-gray-2)]">
-                    <stat.icon className="size-3.5 shrink-0" aria-hidden="true" />
-                    <span className="text-[10px] md:text-[11px] font-semibold uppercase tracking-[0.12em] truncate">
-                      {stat.label}
-                    </span>
-                  </span>
-                  <span className="apple-display text-[26px] md:text-[32px] tabular-nums">
-                    {statValue(stat.key)}
-                  </span>
-                  <span className="text-[11px] leading-snug text-[var(--apple-gray)]">
-                    {stat.description}
-                  </span>
-                </div>
-              ))}
-            </div>
+                <h3 className="text-[17px] font-semibold tracking-tight text-[#1d1d1f]">
+                  Delete Automation?
+                </h3>
 
-            {/* Pre-Automation (Backfill) Breakdown */}
-            <div className="mt-7 pt-6 border-t border-[var(--apple-hairline)]">
-              <div className="flex items-center justify-between mb-4">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--apple-gray-2)]">
-                  Previous comments (before start)
+                {/* Context Preview Row */}
+                <div className="mt-3 w-full rounded-xl bg-[#f5f5f7] border border-[#e5e5ea] px-3 py-2 flex items-center gap-2.5 text-left">
+                  <div className="size-8 rounded-lg bg-white border border-[#e5e5ea] overflow-hidden shrink-0">
+                    {thumbnailUrl ? (
+                      <img
+                        src={thumbnailUrl}
+                        alt=""
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center bg-[#1d1d1f] text-white">
+                        <Sparkles className="size-3.5" />
+                      </div>
+                    )}
+                  </div>
+                  <p className="text-[12px] font-medium text-[#1d1d1f] truncate">
+                    {caption || (isUniversal ? "Universal Rule — All Posts" : "Post Automation")}
+                  </p>
+                </div>
+
+                <p className="text-[12px] leading-relaxed text-[#6e6e73] mt-3">
+                  Automated replies for this rule will stop immediately. Followers you already earned remain saved.
                 </p>
-                <span className="text-[11px] font-semibold text-[var(--apple-ink)] bg-[var(--apple-surface-alt)] px-2.5 py-0.5 rounded-full">
-                  {automation.backfillStatus || "Not enabled"}
-                </span>
               </div>
 
-              <div className="grid grid-cols-2 gap-y-5">
-                <div className="pr-4 flex flex-col gap-1">
-                  <span className="text-[10px] md:text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--apple-gray-2)]">
-                    Previous replies sent
-                  </span>
-                  <span className="apple-display text-[26px] md:text-[32px] tabular-nums">
-                    {automation.previousCommentsReplied ?? 0}
-                  </span>
-                  <span className="text-[11px] leading-snug text-[var(--apple-gray)]">
-                    Public comment replies posted to earlier commenters.
-                  </span>
-                </div>
-
-                <div className="pl-4 border-l border-[var(--apple-hairline)] flex flex-col gap-1">
-                  <span className="text-[10px] md:text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--apple-gray-2)]">
-                    Previous DMs sent
-                  </span>
-                  <span className="apple-display text-[26px] md:text-[32px] tabular-nums">
-                    {automation.previousCommentsDmed ?? 0}
-                  </span>
-                  <span className="text-[11px] leading-snug text-[var(--apple-gray)]">
-                    Auto-DMs delivered to users who commented before activation.
-                  </span>
-                </div>
-
-                <div className="pr-4 flex flex-col gap-1">
-                  <span className="text-[10px] md:text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--apple-gray-2)]">
-                    Scanned / matched
-                  </span>
-                  <span className="text-[20px] font-semibold tracking-tight text-[var(--apple-ink)] tabular-nums">
-                    {automation.backfillScanned ?? 0} / {automation.backfillMatched ?? 0}
-                  </span>
-                  <span className="text-[11px] leading-snug text-[var(--apple-gray)]">
-                    Comments fetched (last 7 days) vs. keyword matches.
-                  </span>
-                </div>
-
-                <div className="pl-4 border-l border-[var(--apple-hairline)] flex flex-col gap-1">
-                  <span className="text-[10px] md:text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--apple-gray-2)]">
-                    Queued / skipped
-                  </span>
-                  <span className="text-[20px] font-semibold tracking-tight text-[var(--apple-ink)] tabular-nums">
-                    {automation.backfillEnqueued ?? 0} / {automation.backfillSkipped ?? 0}
-                  </span>
-                  <span className="text-[11px] leading-snug text-[var(--apple-gray)]">
-                    Enqueued for backfill vs. skipped (duplicates/unmatched).
-                  </span>
-                </div>
+              {/* Authentic iOS Hairline-Divided Alert Action Bar */}
+              <div className="border-t border-[#e5e5ea] grid grid-cols-2 divide-x divide-[#e5e5ea]">
+                <button
+                  type="button"
+                  onClick={() => setShowDeleteConfirm(false)}
+                  className="h-12 text-[15px] font-medium text-[#1d1d1f] hover:bg-[#f5f5f7] active:bg-[#e5e5ea] transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowDeleteConfirm(false);
+                    onDelete();
+                  }}
+                  className="h-12 text-[15px] font-semibold text-[#ff3b30] hover:bg-red-50 active:bg-red-100 transition-colors cursor-pointer"
+                >
+                  Delete
+                </button>
               </div>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* ————— APPLE iPHONE SETTINGS SHEET: AUTOMATION ANALYTICS DETAILS ————— */}
+      <AnimatePresence>
+        {showDetails && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            onClick={() => setShowDetails(false)}
+            className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4 pb-20 sm:pb-4"
+          >
+            <motion.div
+              initial={{ opacity: 0, y: 36 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 24 }}
+              transition={{ type: "spring", stiffness: 360, damping: 32 }}
+              onClick={(e) => e.stopPropagation()}
+              className="font-apple bg-[#f5f5f7] w-full max-w-xl max-h-[85dvh] sm:max-h-[88vh] rounded-t-3xl sm:rounded-3xl border border-[#e5e5ea] shadow-2xl flex flex-col overflow-hidden"
+            >
+              {/* Sticky White Modal Header */}
+              <div className="bg-white/95 backdrop-blur-md px-5 sm:px-6 py-4 border-b border-[#e5e5ea] flex items-start gap-3.5 shrink-0">
+                <div className="relative size-14 rounded-2xl bg-[#f5f5f7] border border-[#e5e5ea] overflow-hidden shrink-0">
+                  {thumbnailUrl ? (
+                    <img
+                      src={thumbnailUrl}
+                      alt="Automation media"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center bg-[#1d1d1f] text-white text-[9px] uppercase font-semibold">
+                      Global
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                        isActive
+                          ? "bg-[#ecfdf5] text-[#047857]"
+                          : "bg-[#f5f5f7] text-[#6e6e73]"
+                      }`}
+                    >
+                      {isActive ? "Active" : "Paused"}
+                    </span>
+                    <span className="text-[11px] text-[#86868b]">
+                      Post Analytics
+                    </span>
+                  </div>
+                  <h3 className="text-[16px] sm:text-[17px] font-semibold text-[#1d1d1f] leading-snug line-clamp-2 mt-1">
+                    {caption || (isUniversal ? "Universal Rule — All Posts" : "Post Automation")}
+                  </h3>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setShowDetails(false)}
+                  aria-label="Close performance details"
+                  className="size-8 rounded-full bg-[#f5f5f7] hover:bg-[#e5e5ea] text-[#1d1d1f] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
+
+              {/* Scrollable Grouped Body */}
+              <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 space-y-5 custom-scrollbar">
+                <section>
+                  <h4 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#6e6e73] px-1 mb-2.5">
+                    Key Metrics
+                  </h4>
+
+                  <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+                    {ESSENTIAL_AUTODM_METRICS.map((metric) => {
+                      const Icon = metric.icon;
+                      const val = getMetricValue(metric.key);
+                      return (
+                        <div
+                          key={metric.key}
+                          className="bg-white rounded-xl sm:rounded-2xl border border-[#e5e5ea] p-3 sm:p-4 flex flex-col justify-between gap-2 sm:gap-3"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className={`size-6 sm:size-7 rounded-[7px] sm:rounded-[8px] ${metric.squircleBg} text-white flex items-center justify-center shrink-0`}
+                            >
+                              <Icon className="size-3 sm:size-3.5" aria-hidden="true" />
+                            </span>
+                            <span className="text-[11px] sm:text-[12px] font-semibold text-[#4b4b50] truncate">
+                              {metric.label}
+                            </span>
+                          </div>
+
+                          <div className="flex items-end justify-between gap-2">
+                            <span className="apple-display text-[22px] sm:text-[28px] font-semibold tracking-tight text-[#1d1d1f] leading-none tabular-nums">
+                              {val.toLocaleString("en-IN")}
+                            </span>
+                            <MetricMiniGraph
+                              value={val}
+                              referenceMax={rowMaxReference}
+                              strokeColor={metric.strokeColor}
+                              variant={metric.variant}
+                              idSuffix={`detail-${automation.id}-${metric.key}`}
+                              className="w-[52px] h-[22px] sm:w-[84px] sm:h-[34px]"
+                            />
+                          </div>
+
+                          <p className="hidden sm:block text-[11px] text-[#6e6e73] leading-snug">
+                            {metric.key === "followersGained"
+                              ? "Verified follows via DM gate (re-follow repeats count)."
+                              : metric.description}
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+
+                {/* Followers Gained Instruction Callout */}
+                <div className="bg-white rounded-2xl border border-[#e5e5ea] px-4 py-3 flex items-start gap-3">
+                  <span className="size-7 rounded-[8px] bg-[#ecfdf5] text-[#047857] border border-[#047857]/15 flex items-center justify-center shrink-0 mt-0.5">
+                    <Info className="size-3.5" />
+                  </span>
+                  <div className="text-[12px] text-[#4b4b50] leading-relaxed">
+                    <span className="font-semibold text-[#1d1d1f]">
+                      About Followers Gained:{" "}
+                    </span>
+                    {FOLLOWERS_GAINED_INSTRUCTION}
+                  </div>
+                </div>
+
+                {/* Compact Backfill Card (shown only when backfill was enabled) */}
+                {automation.backfillStatus && (
+                  <section>
+                    <div className="flex items-center justify-between px-1 mb-2">
+                      <h4 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#6e6e73]">
+                        Previous Comments Backfill
+                      </h4>
+                      <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-white border border-[#e5e5ea] text-[#1d1d1f]">
+                        {automation.backfillStatus}
+                      </span>
+                    </div>
+
+                    <div className="bg-white rounded-2xl border border-[#e5e5ea] divide-y divide-[#e5e5ea] overflow-hidden">
+                      <div className="px-4 py-3 flex items-center justify-between text-[13px]">
+                        <span className="text-[#4b4b50]">Previous comment replies sent</span>
+                        <span className="font-semibold text-[#1d1d1f] tabular-nums">
+                          {automation.previousCommentsReplied ?? 0}
+                        </span>
+                      </div>
+                      <div className="px-4 py-3 flex items-center justify-between text-[13px]">
+                        <span className="text-[#4b4b50]">Previous commenters DMed</span>
+                        <span className="font-semibold text-[#1d1d1f] tabular-nums">
+                          {automation.previousCommentsDmed ?? 0}
+                        </span>
+                      </div>
+                      <div className="px-4 py-3 flex items-center justify-between text-[13px]">
+                        <span className="text-[#4b4b50]">Scanned / Matched (7d)</span>
+                        <span className="font-semibold text-[#1d1d1f] tabular-nums">
+                          {automation.backfillScanned ?? 0} / {automation.backfillMatched ?? 0}
+                        </span>
+                      </div>
+                    </div>
+                  </section>
+                )}
+              </div>
+
+              {/* Sticky Footer */}
+              <div className="bg-white/95 backdrop-blur-md px-5 py-3.5 border-t border-[#e5e5ea] flex items-center justify-between gap-2 shrink-0">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => {
+                    setShowDetails(false);
+                    onEdit();
+                  }}
+                  className="rounded-full text-[#1d1d1f] hover:bg-[#f5f5f7] h-9 px-4 text-[13px] font-medium cursor-pointer"
+                >
+                  <Pencil className="size-3.5 mr-1.5" />
+                  Edit Rule
+                </Button>
+                <Button
+                  type="button"
+                  onClick={() => setShowDetails(false)}
+                  className="rounded-full bg-[#1d1d1f] hover:bg-[#333336] text-white h-9 px-5 text-[13px] font-medium cursor-pointer shadow-none"
+                >
+                  Done
+                </Button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </>
   );
 }
@@ -458,98 +539,210 @@ export function AutomationGrid({
   isLoading,
   filterTab,
   setFilterTab,
+  onOpenCreationModal,
   onEdit,
   onDelete,
   onToggleStatus,
 }: AutomationGridProps) {
-  const tabs = ["all", "active", "inactive"] as const;
+  const tabs = [
+    { id: "all", label: "All" },
+    { id: "active", label: "Active" },
+    { id: "inactive", label: "Paused" },
+  ] as const;
+
   const [showLegend, setShowLegend] = useState(false);
 
   return (
-    <section className="font-apple w-full max-w-5xl mx-auto px-6 mt-10 mb-8">
-      {/* Section header */}
-      <div className="flex items-baseline justify-between border-b border-[var(--apple-hairline)] pb-4">
-        <h2 className="text-[21px] md:text-[28px] font-semibold tracking-tight text-[var(--apple-ink)]">
-          Your automations
-        </h2>
-        <div className="flex items-center gap-4 md:gap-6">
-          {tabs.map((tab) => (
+    <section className="font-apple bg-white">
+      <div className="w-full max-w-6xl mx-auto px-4 sm:px-8 pt-6 sm:pt-10 pb-12">
+        {/* Section Header + Apple iOS Segmented Control */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 pb-5 border-b border-[#e5e5ea]">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-[20px] sm:text-[26px] font-semibold tracking-tight text-[#1d1d1f]">
+                Your Automations
+              </h2>
+              <p className="text-[12px] sm:text-[13px] text-[#6e6e73] mt-0.5">
+                Tap any card to view graphs, followers gained, and rule details.
+              </p>
+            </div>
             <button
-              key={tab}
-              onClick={() => setFilterTab(tab)}
-              className={`text-xs font-semibold uppercase tracking-[0.12em] transition-colors duration-200 pb-0.5 border-b-2 ${
-                filterTab === tab
-                  ? "text-[var(--apple-blue)] border-[var(--apple-blue)]"
-                  : "text-[var(--apple-gray-2)] border-transparent hover:text-[var(--apple-ink)]"
-              }`}
+              type="button"
+              onClick={() => setShowLegend(true)}
+              aria-label="Analytics metrics guide"
+              className="sm:hidden size-8 rounded-full bg-[#f5f5f7] border border-[#e5e5ea] text-[#4b4b50] flex items-center justify-center shrink-0"
             >
-              {tab}
+              <Info className="size-4" />
             </button>
-          ))}
-          <span className="hidden sm:inline text-[12px] font-medium text-[var(--apple-gray-2)]">
-            {automations.length} total
-          </span>
-        </div>
-      </div>
+          </div>
 
-      {isLoading ? (
-        <div className="flex justify-center py-16">
-          <Loader2 className="size-8 animate-spin text-[var(--apple-blue)]" />
-        </div>
-      ) : filteredAutomations.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-20 text-center border-b border-[var(--apple-hairline)]">
-          <Zap className="size-5 text-[var(--apple-gray-2)] mb-3" aria-hidden="true" />
-          <p className="text-[17px] font-semibold text-[var(--apple-ink)]">
-            No automations found
-          </p>
-          <p className="text-[14px] text-[var(--apple-gray)] mt-1 max-w-[280px] leading-relaxed">
-            Nothing in this tab yet. Create an automation to start capturing
-            leads on autopilot.
-          </p>
-        </div>
-      ) : (
-        <div className="flex flex-col gap-3 mt-6">
-          {filteredAutomations.map((automation) => (
-            <AutomationRow
-              key={automation.id}
-              automation={automation}
-              onEdit={() => onEdit(automation)}
-              onDelete={() => onDelete(automation.id)}
-              onToggle={() => onToggleStatus(automation.id, automation.isActive)}
-              onShowLegend={() => setShowLegend(true)}
-            />
-          ))}
-        </div>
-      )}
+          <div className="flex items-center gap-2.5">
+            <div
+              role="tablist"
+              aria-label="Filter automations"
+              className="relative grid grid-cols-3 p-1 rounded-xl bg-[#f5f5f7] border border-[#e5e5ea] w-full sm:w-64"
+            >
+              {tabs.map((tab) => {
+                const active = filterTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setFilterTab(tab.id)}
+                    className={`relative z-10 py-1.5 px-2.5 text-[12px] font-medium rounded-[9px] transition-colors cursor-pointer ${
+                      active
+                        ? "text-[#1d1d1f]"
+                        : "text-[#6e6e73] hover:text-[#1d1d1f]"
+                    }`}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="autodmGridFilterPill"
+                        transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                        className="absolute inset-0 bg-white rounded-[9px] shadow-[0_1px_3px_rgba(0,0,0,0.08)] -z-10"
+                      />
+                    )}
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
 
-      {/* STAT LEGEND DIALOG — explains what each icon means */}
-      <Dialog open={showLegend} onOpenChange={setShowLegend}>
-        <DialogContent
-          aria-describedby={undefined}
-          className="font-apple w-[92%] max-w-[400px] gap-0 p-0 overflow-hidden rounded-[20px] border border-[var(--apple-hairline)] bg-white shadow-2xl"
-        >
-          <DialogHeader className="p-6 pb-4 text-left">
-            <DialogTitle className="text-[19px] font-semibold tracking-tight text-[var(--apple-ink)]">
-              What these icons mean
-            </DialogTitle>
-          </DialogHeader>
-          <div className="flex flex-col gap-1 px-4 pb-6">
-            {STAT_DEFS.map((stat) => (
-              <div key={stat.key} className="flex items-start gap-3.5 rounded-[14px] p-2.5">
-                <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[var(--apple-surface-alt)]">
-                  <stat.icon className="size-4 text-[var(--apple-ink)]" aria-hidden="true" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-[14px] font-semibold text-[var(--apple-ink)]">{stat.label}</p>
-                  <p className="text-[12px] leading-relaxed text-[var(--apple-gray)]">
-                    {stat.description}
-                  </p>
-                </div>
-              </div>
+            <button
+              type="button"
+              onClick={() => setShowLegend(true)}
+              title="What each metric means"
+              className="hidden sm:inline-flex items-center gap-1.5 text-[12px] font-medium text-[#4b4b50] hover:text-[#1d1d1f] bg-[#f5f5f7] hover:bg-[#e5e5ea] border border-[#e5e5ea] px-3 py-1.5 rounded-full transition-colors cursor-pointer shrink-0"
+            >
+              <Info className="size-3.5" />
+              Guide
+            </button>
+
+            <span className="hidden md:inline-flex text-[12px] font-medium text-[#6e6e73] bg-[#f5f5f7] border border-[#e5e5ea] px-2.5 py-1.5 rounded-full tabular-nums shrink-0">
+              {automations.length} total
+            </span>
+          </div>
+        </div>
+
+        {isLoading ? (
+          <div className="flex justify-center py-16">
+            <Loader2 className="size-7 animate-spin text-[#1d1d1f]" />
+          </div>
+        ) : filteredAutomations.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-16 px-4 text-center mt-6 rounded-2xl border border-dashed border-[#d2d2d7] bg-[#fafafc]">
+            <div className="size-11 rounded-2xl bg-white border border-[#e5e5ea] text-[#1d1d1f] flex items-center justify-center mb-3 shadow-xs">
+              <Zap className="size-5" aria-hidden="true" />
+            </div>
+            <p className="text-[16px] font-semibold text-[#1d1d1f]">
+              No automations in this view
+            </p>
+            <p className="text-[13px] text-[#6e6e73] mt-1 max-w-xs leading-relaxed">
+              {filterTab === "all"
+                ? "Create your first post or universal automation to reply to comments and convert followers."
+                : "Try switching tabs above or create a new automation rule."}
+            </p>
+            <Button
+              type="button"
+              onClick={onOpenCreationModal}
+              className="mt-5 rounded-full bg-[#1d1d1f] hover:bg-[#333336] text-white h-10 px-5 text-[13px] font-medium shadow-none cursor-pointer"
+            >
+              <Plus className="size-4 mr-1.5" />
+              New Automation
+            </Button>
+          </div>
+        ) : (
+          <div className="mt-4 bg-white rounded-2xl border border-[#e5e5ea] divide-y divide-[#e5e5ea] overflow-hidden shadow-[0_6px_24px_-16px_rgba(0,0,0,0.08)]">
+            {filteredAutomations.map((automation) => (
+              <AutomationRow
+                key={automation.id}
+                automation={automation}
+                onEdit={() => onEdit(automation)}
+                onDelete={() => onDelete(automation.id)}
+                onToggle={() => onToggleStatus(automation.id, automation.isActive)}
+              />
             ))}
           </div>
-        </DialogContent>
-      </Dialog>
+        )}
+      </div>
+
+      {/* ————— APPLE SETTINGS SHEET: METRICS GUIDE (4 Essential Metrics) ————— */}
+      <AnimatePresence>
+        {showLegend && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            onClick={() => setShowLegend(false)}
+            className="fixed inset-0 z-[80] bg-black/50 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4 pb-20 sm:pb-4"
+          >
+            <motion.div
+              initial={{ opacity: 0, y: 28, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 20, scale: 0.97 }}
+              transition={{ type: "spring", stiffness: 380, damping: 30 }}
+              onClick={(e) => e.stopPropagation()}
+              className="font-apple w-full max-w-md rounded-t-3xl sm:rounded-3xl bg-[#f5f5f7] border border-[#e5e5ea] shadow-2xl overflow-hidden"
+            >
+              <div className="bg-white px-5 py-4 border-b border-[#e5e5ea] flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-[18px] font-semibold tracking-tight text-[#1d1d1f]">
+                    Analytics Guide
+                  </h3>
+                  <p className="text-[12px] text-[#6e6e73]">
+                    Only the four metrics that drive growth
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowLegend(false)}
+                  aria-label="Close analytics guide"
+                  className="size-8 rounded-full bg-[#f5f5f7] hover:bg-[#e5e5ea] text-[#1d1d1f] flex items-center justify-center cursor-pointer"
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
+
+              <div className="p-4 sm:p-5 space-y-3">
+                <div className="bg-white rounded-2xl border border-[#e5e5ea] divide-y divide-[#e5e5ea] overflow-hidden">
+                  {ESSENTIAL_AUTODM_METRICS.map((metric) => {
+                    const Icon = metric.icon;
+                    return (
+                      <div key={metric.key} className="p-3.5 flex items-start gap-3">
+                        <span
+                          className={`size-8 rounded-[9px] ${metric.squircleBg} text-white flex items-center justify-center shrink-0 mt-0.5`}
+                        >
+                          <Icon className="size-4" aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-[14px] font-semibold text-[#1d1d1f]">
+                            {metric.label}
+                          </p>
+                          <p className="text-[12px] leading-relaxed text-[#6e6e73] mt-0.5">
+                            {metric.description}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="bg-white px-5 py-3.5 border-t border-[#e5e5ea] flex justify-end">
+                <Button
+                  type="button"
+                  onClick={() => setShowLegend(false)}
+                  className="rounded-full bg-[#1d1d1f] hover:bg-[#333336] text-white h-9 px-5 text-[13px] font-medium cursor-pointer shadow-none"
+                >
+                  Got it
+                </Button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </section>
   );
 }

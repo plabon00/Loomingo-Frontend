@@ -1,34 +1,9 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
-import {
-  Plus,
-  Play,
-  BookOpen,
-  Send,
-  UserPlus,
-  Zap,
-  Search,
-  X,
-  ChevronLeft,
-  Image as ImageIcon,
-  Trash2,
-  Heart,
-  MessageCircle,
-  ExternalLink,
-  Pencil,
-  Loader2,
-  Lock,
-  Settings,
-  Upload,
-  Type,
-  CopyPlus,
-  Eye // Imported Eye icon for the preview button
-} from "lucide-react";
+import { useState, useEffect } from "react";
+import { motion } from "motion/react";
+import { Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { Field } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
 import { auth } from "@/lib/firebase";
 import { InstagramSettingsModal } from "@/components/modals/instagram-settings-modal";
 import InstagramIcon from "@/components/ui/icon/instagram-icon";
@@ -595,7 +570,10 @@ export default function AutoDMManager() {
   };
 
   const handleSubmit = async () => {
-    const isGlobal = formData.mediaId === "GLOBAL";
+    const isGlobal =
+      formData.mediaId === "GLOBAL" ||
+      String(formData.mediaId || "").startsWith("UNIVERSAL_") ||
+      String(selectedMediaData?.mediaType || "").toUpperCase() === "GLOBAL";
 
     // Keywords are only required when triggerless mode is OFF
     if (!formData.isTriggerless && formData.triggerKeywords.length === 0) {
@@ -714,8 +692,11 @@ export default function AutoDMManager() {
         finalGoalMessage: finalGoalMessagePayload,
       };
 
+      const editTargetMediaId = encodeURIComponent(
+        String(formData.mediaId || selectedMediaData?.id || "")
+      );
       const url = isEditing
-        ? `/api/v1/automation/update/rule/${safeMediaId}`
+        ? `/api/v1/automation/update/rule/${editTargetMediaId}`
         : `/api/v1/automation/new/rule`;
 
       const method = isEditing ? "PUT" : "POST";
@@ -748,30 +729,45 @@ export default function AutoDMManager() {
   return (
     <div className="font-apple min-h-screen relative pb-20 md:pb-0 z-10 flex flex-col bg-white">
 
-      {/* LOCKED STATE OVERLAY */}
+      {/* LOCKED STATE OVERLAY — Apple Settings / Atelier Card */}
       {!isConnected && (
-        <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-white/80 p-6">
-          <div className="relative mb-6">
-            <InstagramIcon className="size-12 text-[var(--apple-ink)]" />
-            <div className="absolute -top-1.5 -right-2.5 bg-[var(--apple-ink)] rounded-full p-1.5">
-              <Lock className="size-3 text-white" />
-            </div>
-          </div>
-
-          <h3 className="apple-display text-[28px] md:text-[34px] mb-3 text-center">Connect to unlock</h3>
-
-          <p className="text-[17px] leading-relaxed text-[var(--apple-gray)] mb-8 text-center max-w-md">
-            Link your Instagram account with Loomingo to start setting up Auto DMs and growth automations.
-          </p>
-
-          <Button
-            onClick={handleConnect}
-            disabled={isConnecting}
-            className="w-full max-w-sm relative z-10 bg-[var(--apple-blue)] hover:bg-[var(--apple-blue-hover)] text-white border-0 rounded-full h-14 text-[17px] font-medium transition-colors duration-[240ms] shadow-none"
+        <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-[#f5f5f7]/85 backdrop-blur-md p-6">
+          <motion.div
+            initial={{ opacity: 0, scale: 0.94, y: 12 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            transition={{ type: "spring", stiffness: 360, damping: 28 }}
+            className="w-full max-w-md bg-white rounded-3xl border border-[#e5e5ea] shadow-2xl p-7 sm:p-8 flex flex-col items-center text-center"
           >
-            <InstagramIcon className="size-5 mr-3" />
-            {isConnecting ? "Connecting..." : "Connect Instagram"}
-          </Button>
+            <div className="relative mb-5">
+              <div className="size-16 rounded-[18px] bg-[#f5f5f7] border border-[#e5e5ea] flex items-center justify-center">
+                <InstagramIcon className="size-8 text-[#1d1d1f]" />
+              </div>
+              <div className="absolute -top-1.5 -right-2 bg-[#1d1d1f] rounded-[8px] p-1.5 shadow-sm">
+                <Lock className="size-3 text-white" />
+              </div>
+            </div>
+
+            <h3 className="apple-display text-[28px] md:text-[34px] mb-2 text-center text-[#1d1d1f]">
+              Connect{" "}
+              <span className="font-editorial italic font-normal text-[#4b4b50]">
+                Instagram.
+              </span>
+            </h3>
+
+            <p className="text-[14px] sm:text-[15px] leading-relaxed text-[#6e6e73] mb-7 text-center max-w-xs">
+              Link your professional Instagram account to start comment-to-DM automations and grow your followers.
+            </p>
+
+            <Button
+              type="button"
+              onClick={handleConnect}
+              disabled={isConnecting}
+              className="w-full bg-[#1d1d1f] hover:bg-[#333336] text-white border-0 rounded-full h-12 text-[15px] font-medium transition-colors shadow-none cursor-pointer active:scale-[0.98]"
+            >
+              <InstagramIcon className="size-4 mr-2.5" />
+              {isConnecting ? "Connecting..." : "Connect Instagram"}
+            </Button>
+          </motion.div>
         </div>
       )}
 

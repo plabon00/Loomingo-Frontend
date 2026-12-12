@@ -42,16 +42,17 @@ export function StorefrontClient({ store }: { store: Store }) {
 
       <StoreHeader store={store} />
 
-      <main className="max-w-6xl mx-auto px-4 py-8">
+      <main className="font-apple max-w-6xl mx-auto px-4 py-8">
         <div className="flex gap-2 mb-8 overflow-x-auto pb-2 scrollbar-hide">
           {categories.map((category) => (
             <button
               key={category}
+              type="button"
               onClick={() => setActiveCategory(category)}
-              className={`px-4 py-2 rounded-full text-sm font-medium transition-colors whitespace-nowrap ${
+              className={`px-4 py-1.5 rounded-full text-[13px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
                 activeCategory === category
-                  ? "bg-zinc-900 text-white"
-                  : "bg-white/50 text-zinc-600 hover:bg-white"
+                  ? "bg-[#1d1d1f] text-white"
+                  : "bg-white/90 border border-[#e5e5ea] text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-white"
               }`}
             >
               {category}
@@ -60,8 +61,8 @@ export function StorefrontClient({ store }: { store: Store }) {
         </div>
 
         {filteredProducts.length === 0 ? (
-          <div className="text-center py-20 bg-white/50 backdrop-blur rounded-3xl border border-zinc-100 shadow-sm">
-            <p className="text-zinc-500 font-medium">No products available in this category.</p>
+          <div className="text-center py-20 bg-white/90 backdrop-blur rounded-3xl border border-[#e5e5ea] shadow-sm">
+            <p className="text-[#6e6e73] text-[14px] font-medium">No products available in this category.</p>
           </div>
         ) : (
           <ProductGrid

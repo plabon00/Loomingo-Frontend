@@ -497,7 +497,9 @@ export function PreviewModal({
                                 {formData.finalGoalMessage.text ||
                                   "Here is your exclusive content!"}
                               </p>
-                              {formData.finalGoalMessage.buttons.map((b, i) => (
+                              {formData.finalGoalMessage.buttons
+                                .filter((b) => (b.url || "").trim().length > 0)
+                                .map((b, i) => (
                                 <div
                                   key={i}
                                   className="mt-2.5 pt-2 border-t border-[#e5e5ea] flex items-center justify-center gap-1 text-[#0066cc]"
@@ -536,15 +538,19 @@ export function PreviewModal({
                                     {el.subtitle || "Card Subtitle"}
                                   </p>
                                 </div>
-                                <div className="divide-y divide-[#e5e5ea] border-t border-[#e5e5ea]">
-                                  {el.buttons.map((b, bi) => (
-                                    <div key={bi} className="py-2">
-                                      <span className="text-[12px] font-semibold block text-center text-[#0066cc]">
-                                        {b.title || "Button"}
-                                      </span>
-                                    </div>
-                                  ))}
-                                </div>
+                                {el.buttons.some((b) => b.type !== "web_url" || (b.url || "").trim().length > 0) && (
+                                  <div className="divide-y divide-[#e5e5ea] border-t border-[#e5e5ea]">
+                                    {el.buttons
+                                      .filter((b) => b.type !== "web_url" || (b.url || "").trim().length > 0)
+                                      .map((b, bi) => (
+                                      <div key={bi} className="py-2">
+                                        <span className="text-[12px] font-semibold block text-center text-[#0066cc]">
+                                          {b.title || "Button"}
+                                        </span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
                               </div>
                             ))}
                           </div>
