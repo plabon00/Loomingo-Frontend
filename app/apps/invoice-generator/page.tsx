@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Toaster } from "@/components/ui/sonner";
 import { FormSafetyPromise } from "@/components/ui/privacy-promise";
 import { toast } from "sonner";
-import { Plus, Trash2, Settings, Loader2, FileDown, Check, X, Building, Megaphone, List, ChevronDown, ChevronRight, Calendar, Edit3, ArrowRight, ArrowLeft, Save, FileText, Search, Receipt, Landmark, AlertCircle, CheckCircle2, QrCode } from "lucide-react";
+import { Plus, Trash2, Settings, Loader2, FileDown, Check, X, Building, Megaphone, List, ChevronDown, ChevronRight, Calendar, Edit3, ArrowRight, ArrowLeft, Save, FileText, Search, Receipt, Landmark, AlertCircle, CheckCircle2, QrCode, Table2 } from "lucide-react";
 import Link from "next/link";
 import { motion, AnimatePresence } from "motion/react";
 import { InvoiceHtmlPreview } from "@/components/invoice/InvoiceHtmlPreview";
@@ -545,6 +545,7 @@ export default function InvoiceGeneratorDashboard() {
   const handleGenerate = () => {
     const errors: string[] = [];
     if (!formData.brandName) errors.push("brandName");
+    if (!formData.campaignName?.trim()) errors.push("campaignName");
     if (!formData.billingAddress) errors.push("billingAddress");
     if (lineItems.length === 0) {
       toast.error("You must add at least one line item.");
@@ -569,6 +570,20 @@ export default function InvoiceGeneratorDashboard() {
 
   const handleSaveInvoice = async () => {
     if (!user) return;
+    if (!formData.brandName?.trim() || !formData.campaignName?.trim()) {
+      setFormErrors((prev) =>
+        Array.from(
+          new Set([
+            ...prev,
+            ...(!formData.brandName?.trim() ? ["brandName"] : []),
+            ...(!formData.campaignName?.trim() ? ["campaignName"] : []),
+          ])
+        )
+      );
+      toast.error("Brand Name and Campaign Name are required.");
+      setWizardStep(1);
+      return;
+    }
     setIsSaving(true);
     try {
       const invoiceData = buildWizardPayload();
@@ -712,6 +727,7 @@ export default function InvoiceGeneratorDashboard() {
     setIncludeUpiQr(true);
     setLineItems([{ no: 1, type: "Reels", name: "Instagram Reel Content & Promotion", quantity: 1, price: 0, adRightsFrom: "", adRightsTo: "", adRightsYear: new Date().getFullYear().toString() }]);
     setWizardStep(1);
+    setFormErrors([]);
     setIsWizardOpen(true);
   };
 
@@ -918,7 +934,14 @@ export default function InvoiceGeneratorDashboard() {
                       Recent invoices
                     </h2>
                   </div>
-                  <div className="flex items-center gap-4">
+                  <div className="flex items-center gap-3 sm:gap-4">
+                    <Link
+                      href="/apps/invoice-generator/history?view=sheet"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#d2d2d7] bg-white text-[13px] font-medium text-[#1d1d1f] hover:bg-[#f5f5f7] transition-colors whitespace-nowrap"
+                    >
+                      <Table2 className="size-3.5 text-[#6e6e73]" />
+                      <span>Sheet View</span>
+                    </Link>
                     <Link
                       href="/apps/invoice-generator/history"
                       className="inline-flex items-center gap-1 text-[14px] font-medium text-[#1d1d1f] hover:underline whitespace-nowrap"
@@ -978,10 +1001,10 @@ export default function InvoiceGeneratorDashboard() {
                                 </span>
                                 <div className="min-w-0">
                                   <p className="text-[15px] font-semibold text-[#1d1d1f] truncate">
-                                    {inv.brandName}
+                                    {inv.campaignName || inv.invoiceData?.campaignName || "Sponsorship Deal"}
                                   </p>
                                   <p className="text-[12px] text-[#6e6e73] truncate">
-                                    {inv.campaignName || "Sponsorship Deal"} ·{" "}
+                                    {inv.brandName} ·{" "}
                                     <span className="font-mono">{inv.invoiceNumber}</span>
                                   </p>
                                 </div>
@@ -1082,10 +1105,10 @@ export default function InvoiceGeneratorDashboard() {
                                   </span>
                                 </div>
                                 <h3 className="text-[15px] font-semibold text-[#1d1d1f] truncate pt-0.5">
-                                  {inv.brandName}
+                                  {inv.campaignName || inv.invoiceData?.campaignName || "Sponsorship Deal"}
                                 </h3>
                                 <p className="text-[12px] text-[#6e6e73] truncate">
-                                  {inv.campaignName || "Sponsorship Deal"} ·{" "}
+                                  {inv.brandName} ·{" "}
                                   <span className="tabular-nums">
                                     {inv.createdAt ? new Date(inv.createdAt).toLocaleDateString() : "—"}
                                   </span>
@@ -1580,16 +1603,27 @@ export default function InvoiceGeneratorDashboard() {
                           <div className="p-4 space-y-1.5">
                             <label className="text-[13px] font-medium text-[#1d1d1f] flex items-center gap-1.5">
                               <Megaphone className="size-3.5 text-[#1d1d1f]" />
-                              Campaign Name <span className="text-[#86868b] font-normal">(Optional)</span>
+                              Campaign Name <span className="text-red-500">*</span>
                             </label>
                             <Input
+                              required
                               placeholder="e.g. Summer Launch 2026"
-                              className="h-10 rounded-xl border-[#d2d2d7] bg-white text-[14px] text-[#1d1d1f] placeholder:text-[#86868b] focus-visible:border-[#1d1d1f] focus-visible:ring-[#1d1d1f]/15"
+                              className={`h-10 rounded-xl bg-white text-[14px] text-[#1d1d1f] placeholder:text-[#86868b] focus-visible:border-[#1d1d1f] focus-visible:ring-[#1d1d1f]/15 ${
+                                formErrors.includes("campaignName")
+                                  ? "border-red-500 focus-visible:border-red-500"
+                                  : "border-[#d2d2d7]"
+                              }`}
                               value={formData.campaignName}
-                              onChange={(e) => setFormData({ ...formData, campaignName: e.target.value })}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setFormData({ ...formData, campaignName: val });
+                                if (val.trim()) {
+                                  setFormErrors((prev) => prev.filter((err) => err !== "campaignName"));
+                                }
+                              }}
                             />
                             <p className="text-[12px] text-[#6e6e73]">
-                              Identifies this sponsorship on your invoice and dashboard so you can track it later.
+                              Required — identifies this sponsorship on your invoice, dashboard, and UPI payment note.
                             </p>
                           </div>
 
@@ -2272,8 +2306,15 @@ export default function InvoiceGeneratorDashboard() {
                       </Button>
                       <Button
                         type="button"
-                        onClick={() => setWizardStep(2)}
-                        disabled={!formData.brandName}
+                        onClick={() => {
+                          if (!formData.campaignName?.trim()) {
+                            setFormErrors((prev) => Array.from(new Set([...prev, "campaignName"])));
+                            toast.error("Please enter a Campaign Name.");
+                            return;
+                          }
+                          setWizardStep(2);
+                        }}
+                        disabled={!formData.brandName || !formData.campaignName?.trim()}
                         className="rounded-full bg-[#1d1d1f] hover:bg-[#333336] text-white h-10 px-5 font-medium shadow-none transition-all cursor-pointer disabled:opacity-45"
                       >
                         Next: Pricing &amp; Payout <ArrowRight className="size-4 ml-1.5" />
@@ -2314,8 +2355,10 @@ export default function InvoiceGeneratorDashboard() {
                 <p className="text-[11px] text-[#86868b] text-right">
                   {wizardStep === 1
                     ? !formData.brandName
-                      ? "Select a brand above to unlock the pricing and payout step."
-                      : "Next, choose your PDF template, payout bank, and service rates."
+                      ? "Select a brand above to continue."
+                      : !formData.campaignName?.trim()
+                        ? "Enter a campaign name above to unlock the pricing and payout step."
+                        : "Next, choose your PDF template, payout bank, and service rates."
                     : "Preview renders the A4 PDF locally on your device; Save adds it to your history."}
                 </p>
               </div>
