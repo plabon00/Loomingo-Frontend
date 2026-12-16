@@ -10,28 +10,28 @@ const features = [
     title: "Instant Comment Replies",
     text: "Turn every comment into a conversation. Trigger automated DMs the moment someone engages with your posts or reels to boost the algorithm.",
     bullets: ["Auto-DM delivery", "Keyword triggers", "Story reply integration"],
-    image: "https://images.unsplash.com/photo-1611162617474-5b21e879e113?q=80&w=800&auto=format&fit=crop"
+    image: "/images/features/feature-comment-replies.png"
   },
   {
     id: "gate",
     title: "Smart 'Follow Gate' Links",
     text: "Grow your audience effortlessly. Automatically require users to follow your page before they receive your exclusive links, templates, or offers.",
     bullets: ["Follower validation", "Lead magnet delivery", "High conversion rates"],
-    image: "https://images.unsplash.com/photo-1555421689-491a97ff2040?q=80&w=800&auto=format&fit=crop"
+    image: "/images/features/feature-follow-gate.png"
   },
   {
     id: "capture",
     title: "Seamless Lead Capture",
     text: "Collect emails, phone numbers, and customer feedback directly inside DMs. Skip the clunky external landing pages and convert faster.",
     bullets: ["In-chat forms", "CRM integration", "Instant data export"],
-    image: "https://images.unsplash.com/photo-1516321318423-f06f85e504b3?q=80&w=800&auto=format&fit=crop"
+    image: "/images/features/feature-lead-capture.png"
   },
   {
     id: "ai",
     title: "24/7 AI Sales Assistant",
     text: "Let smart AI handle FAQs, qualify leads, and close sales around the clock. Ensure no customer is ever left waiting for a reply.",
     bullets: ["Context-aware replies", "Sales qualification", "Human hand-off"],
-    image: "https://images.unsplash.com/photo-1551288049-bebda4e38f71?q=80&w=800&auto=format&fit=crop"
+    image: "/images/features/feature-analytics-store.png"
   }
 ];
 
@@ -146,8 +146,8 @@ export default function PotentialSection() {
                 transition={{ duration: 0.4, ease: "easeOut" }}
                 className="w-full max-w-lg aspect-[4/3] rounded-2xl overflow-hidden shadow-2xl border border-white/10 bg-zinc-900 relative"
               >
-                {/* Subtle overlay gradient to match the dark theme feel */}
-                <div className="absolute inset-0 bg-gradient-to-tr from-[#0a0a0a]/80 to-transparent z-10 pointer-events-none" />
+                {/* Subtle vignette so real Loomingo UI screens stay crisp and readable */}
+                <div className="absolute inset-0 bg-gradient-to-tr from-[#0a0a0a]/25 to-transparent z-10 pointer-events-none" />
                 <img 
                   src={features[activeIndex].image}
                   alt={features[activeIndex].title}
