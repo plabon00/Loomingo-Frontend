@@ -104,19 +104,33 @@ export default function HelpCenterSection() {
               Need a <span className={`${instrumentSerif.className} text-red-300 text-4xl`}>Quickstart</span> Guide?
             </h2>
             <p className="text-white/70 leading-relaxed font-medium mb-6">
-              I’ve recorded a 2-minute video showing you exactly how I personally set up my automations to handle high-volume comments.
+              Watch our quick walkthrough showing you every step—selecting a reel, setting triggers, configuring follow gates, and previewing your DMs.
             </p>
-            <Link
-              href="/help/getting-started"
-              className="inline-block bg-white text-red-950 px-8 py-3 rounded-full font-bold hover:scale-105 transition-transform active:scale-95 shadow-lg"
-            >
-              Watch Video Tutorial
-            </Link>
+            <div className="flex flex-wrap items-center justify-center md:justify-start gap-3">
+              <a
+                href="https://youtu.be/GFMwaw4sjuM"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-block bg-white text-red-950 px-8 py-3 rounded-full font-bold hover:scale-105 transition-transform active:scale-95 shadow-lg"
+              >
+                Watch Video Tutorial
+              </a>
+              <Link
+                href="/help/getting-started"
+                className="inline-block border border-white/25 text-white px-6 py-3 rounded-full font-semibold hover:bg-white/10 transition-colors"
+              >
+                Read Steps
+              </Link>
+            </div>
           </div>
-          <div className="w-full md:w-1/3 aspect-video md:aspect-square bg-black/40 rounded-3xl border border-white/5 flex items-center justify-center">
-             <div className="size-16 rounded-full bg-red-600 flex items-center justify-center text-white shadow-xl">
-                <LifeBuoy size={32} />
-             </div>
+          <div className="w-full md:w-2/5 aspect-video bg-black/60 rounded-3xl border border-white/10 overflow-hidden shadow-2xl">
+            <iframe
+              src="https://www.youtube.com/embed/GFMwaw4sjuM?rel=0"
+              title="How to start an automation in Loomingo"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+              allowFullScreen
+              className="w-full h-full border-0"
+            />
           </div>
         </motion.div>
 

@@ -3,7 +3,7 @@
 import React from "react";
 import { motion } from "motion/react";
 import Link from "next/link";
-import { ArrowLeft, ShieldCheck } from "lucide-react";
+import { ArrowLeft, ShieldCheck, ExternalLink } from "lucide-react";
 import { instrumentSerif } from "@/app/fonts";
 
 export default function GettingStartedSection() {
@@ -58,6 +58,33 @@ export default function GettingStartedSection() {
         className="flex flex-col gap-12 text-left w-full"
       >
         
+        {/* Video Tutorial Embed */}
+        <div className="rounded-2xl overflow-hidden border border-white/10 bg-black/40 shadow-2xl">
+          <div className="aspect-video w-full">
+            <iframe
+              src="https://www.youtube.com/embed/GFMwaw4sjuM?rel=0"
+              title="How to start an automation in Loomingo"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+              allowFullScreen
+              className="w-full h-full border-0"
+            />
+          </div>
+          <div className="px-5 py-3.5 border-t border-white/10 flex items-center justify-between gap-4 text-sm">
+            <span className="text-white/80 font-medium">
+              Step-by-step Auto-DM walkthrough (Triggers, Follow Gate, Deliverables &amp; Live Preview)
+            </span>
+            <a
+              href="https://youtu.be/GFMwaw4sjuM"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 text-red-300 hover:text-red-200 font-semibold shrink-0"
+            >
+              Watch on YouTube
+              <ExternalLink size={14} />
+            </a>
+          </div>
+        </div>
+
         {/* CRITICAL SECURITY NOTICE - Kept slightly boxed to stand out */}
         <div className="p-6 bg-black/20 backdrop-blur-md border border-white/10 rounded-2xl flex flex-col sm:flex-row gap-5 items-start sm:items-center relative overflow-hidden shadow-xl">
           <div className="absolute left-0 top-0 w-1.5 h-full bg-red-500"></div>
