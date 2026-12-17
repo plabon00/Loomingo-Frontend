@@ -2,6 +2,7 @@
 
 import React from "react";
 import { motion } from "motion/react";
+import MarketingAuthButton from "./MarketingAuthButton";
 import { 
   Store, 
   ShoppingBag, 
@@ -117,9 +118,12 @@ export default function StoreFrontFeatureSection() {
               Launch a beautifully branded storefront directly linked to your Instagram. Turn engaged followers into paying customers without ever forcing them to leave the app.
             </p>
 
-            <button className="px-8 py-3.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-medium transition-colors shadow-lg shadow-red-600/20">
+            <MarketingAuthButton
+              targetHref="/store"
+              className="px-8 py-3.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-medium transition-colors shadow-lg shadow-red-600/20 cursor-pointer"
+            >
               Build Your Store
-            </button>
+            </MarketingAuthButton>
           </div>
 
         </div>

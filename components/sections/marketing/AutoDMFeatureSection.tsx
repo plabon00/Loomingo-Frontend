@@ -2,6 +2,7 @@
 
 import React from "react";
 import { motion } from "motion/react";
+import MarketingAuthButton from "./MarketingAuthButton";
 import { 
   ShieldCheck, 
   Cloud, 
@@ -87,9 +88,12 @@ export default function AutoDMFeatureSection() {
               Instantly reply to comments and story mentions. Turn casual followers into paying customers on complete autopilot.
             </p>
 
-            <button className="px-6 py-2.5 text-sm md:text-base md:px-8 md:py-3.5 rounded-lg md:rounded-xl bg-red-600 hover:bg-red-700 text-white font-medium transition-colors shadow-lg shadow-red-600/20">
+            <MarketingAuthButton
+              targetHref="/autodm"
+              className="px-6 py-2.5 text-sm md:text-base md:px-8 md:py-3.5 rounded-lg md:rounded-xl bg-red-600 hover:bg-red-700 text-white font-medium transition-colors shadow-lg shadow-red-600/20 cursor-pointer"
+            >
               Start Automating
-            </button>
+            </MarketingAuthButton>
           </div>
 
           {/* RIGHT: Floating Icons */}

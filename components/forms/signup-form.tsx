@@ -46,7 +46,11 @@ function IosToggle({
   );
 }
 
-export function SignupForm({ className, ...props }: React.ComponentProps<"div">) {
+interface SignupFormProps extends React.ComponentProps<"div"> {
+  redirectTo?: string;
+}
+
+export function SignupForm({ className, redirectTo = "/home-page", ...props }: SignupFormProps) {
   const [isLoading, setIsLoading] = useState(false);
   const [isSubmittingTerms, setIsSubmittingTerms] = useState(false);
 
@@ -117,7 +121,7 @@ export function SignupForm({ className, ...props }: React.ComponentProps<"div">)
       }
 
       toast.success("Welcome back to Loomingo!");
-      router.push("/home-page");
+      router.push(redirectTo);
     } catch (error) {
       console.error("Auth error:", error);
       toast.error("Could not verify your account. Please try again.");
@@ -154,7 +158,7 @@ export function SignupForm({ className, ...props }: React.ComponentProps<"div">)
       setShowTermsModal(false);
       setPendingUser(null);
       toast.success("Welcome to Loomingo!");
-      router.push("/home-page");
+      router.push(redirectTo);
     } catch (error) {
       console.error("Terms confirmation failed:", error);
       toast.error("Could not complete registration. Please try again.");

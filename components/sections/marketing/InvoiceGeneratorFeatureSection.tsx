@@ -2,6 +2,7 @@
 
 import React from "react";
 import { motion } from "motion/react";
+import MarketingAuthButton from "./MarketingAuthButton";
 import { 
   Receipt,
   DollarSign,
@@ -86,9 +87,12 @@ export default function InvoiceGeneratorFeatureSection() {
               Automate your billing process. Create professional invoices in seconds, send them automatically, and let Loomingo handle the payment tracking and follow-ups.
             </p>
 
-            <button className="px-6 py-2.5 text-sm md:text-base md:px-8 md:py-3.5 rounded-lg md:rounded-xl bg-red-600 hover:bg-red-700 text-white font-medium transition-colors shadow-lg shadow-red-600/20">
+            <MarketingAuthButton
+              targetHref="/apps/invoice-generator"
+              className="px-6 py-2.5 text-sm md:text-base md:px-8 md:py-3.5 rounded-lg md:rounded-xl bg-red-600 hover:bg-red-700 text-white font-medium transition-colors shadow-lg shadow-red-600/20 cursor-pointer"
+            >
               Create an Invoice
-            </button>
+            </MarketingAuthButton>
           </div>
 
           {/* RIGHT: Floating Icons (Orbital Arrangement) */}

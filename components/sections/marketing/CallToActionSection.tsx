@@ -3,6 +3,7 @@
 import React from 'react';
 import { Button } from '@/components/ui/button';
 import Link from 'next/link';
+import MarketingAuthButton from './MarketingAuthButton';
 
 export default function CallToActionSection() {
     return (
@@ -24,13 +25,12 @@ export default function CallToActionSection() {
                     </p>
 
                     <div className="mt-10 flex flex-wrap justify-center gap-4">
-                        <Button
-                            asChild
-                            size="lg"
-                            className="bg-red-600 hover:bg-red-500 text-white border-0 shadow-[0_0_20px_rgba(220,38,38,0.3)] px-8 h-12 text-base font-semibold rounded-full"
+                        <MarketingAuthButton
+                            targetHref="/home-page"
+                            className="inline-flex items-center justify-center bg-red-600 hover:bg-red-500 text-white border-0 shadow-[0_0_20px_rgba(220,38,38,0.3)] px-8 h-12 text-base font-semibold rounded-full transition-colors cursor-pointer"
                         >
-                            <Link href="#">Get Started</Link>
-                        </Button>
+                            Get Started
+                        </MarketingAuthButton>
 
                         <Button
                             asChild
@@ -38,7 +38,7 @@ export default function CallToActionSection() {
                             variant="outline"
                             className="bg-white/[0.05] border-white/10 text-white hover:bg-white/10 hover:text-white px-8 h-12 text-base font-semibold backdrop-blur-sm rounded-full"
                         >
-                            <Link href="#">Get a Demo</Link>
+                            <Link href="/help/getting-started">Get a Demo</Link>
                         </Button>
                     </div>
                 </div>
